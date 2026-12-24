@@ -3,10 +3,11 @@ import * as nip44 from 'nostr-tools/nip44';
 import {sha256} from '@noble/hashes/sha2.js';
 const $=s=>document.querySelector(s),dorme=ms=>new Promise(r=>setTimeout(r,ms)),T=x=>new TextEncoder().encode(x);
 const RELAY=[['oxtr','ws://oxtrdevav64z64yb7x6rjg4ntzqjhedm5b5zjqulugknhzr46ny2qbad.onion'],['gnostr2','ws://gnostr2jnapk72mnagq3cuykfon73temzp77hcbncn4silgt77boruid.onion']];
-const Q0=new URLSearchParams(location.search),VERSIONE='028',KIND=4243,VIVO=24243,GIORNO=86400;
+const Q0=new URLSearchParams(location.search),VERSIONE='029',KIND=4243,VIVO=24243,GIORNO=86400;
 const hex=b=>[...b].map(x=>x.toString(16).padStart(2,'0')).join(''),daHex=h=>Uint8Array.from(h.match(/../g),x=>parseInt(x,16)),H=x=>/^[0-9a-f]{64}$/.test(x);
+let pieno=false; // il telefono non accetta piu' dati: si dice, e non si conferma niente che non sia stato salvato
 let fermo=false; // un'altra finestra ha preso il posto di questa: non scrivere piu' niente
-const mem=(k,v)=>{if(v===undefined){try{return JSON.parse(localStorage['oicq15_'+k]??'null')}catch{return null}}if(fermo)return;localStorage['oicq15_'+k]=JSON.stringify(v)};
+const mem=(k,v)=>{if(v===undefined){try{return JSON.parse(localStorage['oicq15_'+k]??'null')}catch{return null}}if(fermo)return false;try{localStorage['oicq15_'+k]=JSON.stringify(v);if(k!=='reg')pieno=false;return true}catch{pieno=true;return false}};
 const errore=e=>String(e?.message||e).slice(0,200),sec=ms=>(ms/1000).toFixed(1).replace('.',',')+' s',ora=t=>new Date(t).toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'}),durata=s=>s<90?s+' s':Math.floor(s/60)+' min '+s%60+' s';
 /* ---------- registro ---------- */
 let R=mem('reg')||[];const nota=t=>{R.push([Date.now(),t]);R=R.slice(-250);mem('reg',R);disegnaReg()};
@@ -14,21 +15,28 @@ const disegnaReg=()=>{$('#registro').textContent=R.map(([d,t])=>new Date(d).toLo
 $('#copia').onclick=async()=>{const t='Io Ti Vedo prova '+VERSIONE+' · '+(io?.n||'')+'\n'+navigator.userAgent+'\n'+$('#registro').textContent;try{await navigator.clipboard.writeText(t);$('#copia').textContent='Copiato'}catch{getSelection().selectAllChildren($('#registro'));$('#copia').textContent='Testo selezionato: copialo a mano'}};
 /* ---------- identità e rete ----------
    La parola della rete sta dopo il cancelletto dell'indirizzo: il sito che ospita la pagina non la riceve. */
-const m=location.hash.match(/^#rete=([a-z0-9-]{12,64})$/);if(m)mem('rete',m[1]);if(location.hash)history.replaceState(0,'',location.pathname+location.search);
+const m=location.hash.match(/^#rete=([a-z0-9-]{12,64})$/);if(location.hash)history.replaceState(0,'',location.pathname+location.search);addEventListener('hashchange',()=>location.reload());
+// Ogni rete ha contatti e messaggi suoi. La prima usa i nomi di sempre, le altre un suffisso: niente da spostare, niente da perdere.
+const altra=m&&mem('io')&&mem('rete')&&mem('rete')!==m[1]?m[1]:null;if(m&&!altra){mem('rete',m[1]);if(!mem('io'))mem('prima',m[1])}if(!mem('prima')&&mem('rete'))mem('prima',mem('rete'));
 const rete=mem('rete'),STANZA=rete&&hex(sha256(T('openicq stanza '+rete))).slice(0,32),CHIAVE=rete&&sha256(T('openicq chiave '+rete));
-let io=mem('io'),gente=mem('gente')||{},msg=mem('msg')||[],aperto=null;
-const salva=()=>{mem('gente',gente);mem('msg',msg.slice(-300))};
+const K=k=>!rete||rete===mem('prima')?k:k+'_'+STANZA.slice(0,8);
+// Per ogni relay: quando ha accettato la copia (su) o la ricevuta (ric). Le versioni fino alla 028 tenevano un solo segno per tutti.
+const leggiMsg=()=>(mem(K('msg'))||[]).map(q=>{if(q.da)q.ric=q.ric===1?Object.fromEntries(RELAY.map(x=>[x[0],1])):q.ric||{};else if(!q.su||Array.isArray(q.su)){q.su=Object.fromEntries((q.su||[]).map(n=>[n,q.dep||q.o]));delete q.dep}return q});
+const fatto=x=>Object.keys(x).length>0;
+let io=mem('io'),gente=mem(K('gente'))||{},msg=leggiMsg(),aperto=null;
+// Si alleggerisce solo la cronologia conclusa: mai un messaggio da consegnare, da leggere o da confermare.
+const salva=()=>{const da=msg.length-300;if(da>0)msg=msg.filter((q,i)=>i>=da||(q.da?!fatto(q.ric)||!q.v:!q.letto));const a=mem(K('gente'),gente),b=mem(K('msg'),msg);return a&&b};
 /* ---------- Tor e relay ---------- */
 const db=(modo,f)=>new Promise((ok,no)=>{const q=indexedDB.open('oicq13',1);q.onupgradeneeded=()=>q.result.createObjectStore('x');q.onerror=()=>no(q.error);q.onsuccess=()=>{const t=q.result.transaction('x',modo),r=f(t.objectStore('x'));t.oncomplete=()=>{q.result.close();ok(r.result)};t.onabort=()=>no(t.error)}});
 let fase='',inizio=0;const di=t=>{if(!fase)inizio=Date.now();fase=t;stato()};
-function stato(){const su=canali.filter(c=>c.pronto).length;$('#stato').textContent=su?`Sei collegato`:fase?fase+' '+durata(Math.round((Date.now()-inizio)/1000)):'';$('#stato').dataset.su=su?1:'';$('#umore').classList.toggle('cerca',!su)}
+function stato(){const su=canali.filter(c=>c.pronto).length;$('#stato').textContent=pieno?'Memoria del telefono piena: libera spazio':su?`Sei collegato`:fase?fase+' '+durata(Math.round((Date.now()-inizio)/1000)):'';$('#stato').dataset.su=su?1:'';$('#umore').classList.toggle('cerca',!su)}
 // Primo ingresso: circa un minuto di scarico che si perde se si esce. Va detto in grande.
 let uscito=false,inizioPrima=0,via=0;try{uscito=!!sessionStorage.getItem('oicq15_uscito');sessionStorage.removeItem('oicq15_uscito')}catch{}
 function prima(){const v=!!io&&!fermo&&!mem('collegato');$('#prima').hidden=!v;if(!v)return;inizioPrima||=Date.now();const s=Math.round((Date.now()-inizioPrima)/1000);
   $('#primaTesto').textContent=uscito?'Sei uscito e il collegamento è ripartito da capo. Stavolta resta qui.':'Ti sto collegando per la prima volta. Non uscire da questa pagina e non spegnere lo schermo.';
   $('#primaTempo').textContent=s<90?`Di solito basta un minuto · ${durata(s)}`:`Ci vuole un po’ di più, resta ancora qui · ${durata(s)}`;$('#primaBarra').style.width=Math.min(95,s/75*90)+'%'}
 // Android taglia il collegamento a chi esce, e l'ingresso interrotto puo' restare appeso per minuti: al ritorno si riparte puliti.
-document.addEventListener('visibilitychange',()=>{if(!io||fermo||mem('collegato'))return;if(document.hidden)via=Date.now();else if(via&&Date.now()-via>3000){nota('uscito durante il primo ingresso, ricomincio');try{sessionStorage.setItem('oicq15_uscito','1')}catch{}location.reload()}});
+document.addEventListener('visibilitychange',()=>{if(!io||altra||fermo||mem('collegato'))return;if(document.hidden)via=Date.now();else if(via&&Date.now()-via>3000){nota('uscito durante il primo ingresso, ricomincio');try{sessionStorage.setItem('oicq15_uscito','1')}catch{}location.reload()}});
 setInterval(()=>{stato();prima()},1000);
 let tor_=null;
 const tor=()=>tor_??=(async()=>{const t=performance.now();di('Entro in Tor…');const w=await import(new URL('tor/webtor_wasm.js',location.href).href);await w.default();
@@ -39,30 +47,47 @@ const tor=()=>tor_??=(async()=>{const t=performance.now();di('Entro in Tor…');
 let guasti=0,perche='';async function rifaiTor(){const v=tor_;tor_=null;guasti=0;nota('client Tor bloccato, lo riavvio');try{const c=await v;c?.close?.().catch(()=>{})}catch{}}
 const breve=e=>/HTTP 404/.test(e)?'relay spento':/1006|Snowflake|Network/i.test(e)?'ingresso Tor non raggiungibile':/tim(ed|e) ?out|scaduto/i.test(e)?'nessuna risposta':e.slice(0,60);
 class Canale{ // un collegamento stabile per relay: riceve in tempo reale e conferma le spedizioni
-  constructor(n,u){this.n=n;this.u=u;this.ok=new Map();this.pronto=false;this.mai=true}
+  constructor(n,u){this.n=n;this.u=u;this.ok=new Map();this.pronto=false;this.mai=true;this.inCorso=false;this.ancora=false;this.rifiuti=0;this.detto=''}
   async vivi(){for(let att=4000;!fermo;att=Math.min(att*2,this.mai&&canali.some(c=>c.pronto)?600000:30000)){
     try{const c=await tor(),t=performance.now();this.w=await c.connectWebSocket(this.u,{timeoutMs:60000});
-      await this.w.send(JSON.stringify(['REQ','q',{kinds:[KIND],'#t':[STANZA,io.c],limit:300}]));
+      this.pagine={};this.letti=new Set();this.sentito=Date.now();const rotto=new Promise((_,no)=>this.rompi=no);rotto.catch(()=>{});
+      await this.chiedi('q',{kinds:[KIND],'#t':[io.c],limit:300}); // la mia casella
+      await this.chiedi('s',{kinds:[KIND],'#t':[STANZA],limit:300}); // le schede della rete, a parte: non tolgono posto ai messaggi
       await this.w.send(JSON.stringify(['REQ','p',{kinds:[VIVO],'#t':[STANZA],since:Math.floor(Date.now()/1000)-60}])); // presenza a parte: se il relay la rifiuta, i messaggi passano lo stesso
-      for(;;){const x=await this.w.receive();if(fermo){this.pronto=false;this.w.close().catch(()=>{});return}if(!x)throw Error('collegamento chiuso');if(x.type!=='text')continue;let j;try{j=JSON.parse(x.text)}catch{continue}
-        if(j[0]==='EVENT'&&j[2])arriva(j[2],this.n);
+      for(;;){const x=await Promise.race([this.w.receive(),rotto]);this.sentito=Date.now();if(fermo){this.pronto=false;this.w.close().catch(()=>{});return}if(!x)throw Error('collegamento chiuso');if(x.type!=='text')continue;let j;try{j=JSON.parse(x.text)}catch{continue}
+        if(j[0]==='EVENT'&&j[2]){const g=this.pagine[j[1]];if(g&&!this.letti.has(j[2].id)){this.letti.add(j[2].id);g.nuovi++;g.old=Math.min(g.old,j[2].created_at)}arriva(j[2],this.n)}
         else if(j[0]==='OK'){this.ok.get(j[1])?.([j[2],j[3]]);this.ok.delete(j[1])}
         else if(j[0]==='CLOSED'&&j[1]==='p')nota(`relay ${this.n}: presenza rifiutata, ${j[2]}`);
         else if(j[0]==='NOTICE')nota(`relay ${this.n} avverte: ${String(j[1]).slice(0,120)}`);
+        else if(j[0]==='CLOSED'&&j[1]!=='q')nota(`relay ${this.n}: lettura ${j[1]} rifiutata, ${j[2]}`);
         else if(j[0]==='CLOSED')throw Error('lettura rifiutata: '+j[2]);
-        else if(j[0]==='EOSE'&&j[1]==='q'){att=4000;guasti=0;perche='';this.pronto=true;this.mai=false;if(!mem('collegato')){mem('collegato',1);striscia();prima()}nota(`relay ${this.n}: collegato in ${sec(performance.now()-t)}`);stato();disegna();batti();spedisciTutto()}}}
+        else if(j[0]==='EOSE'&&j[1]==='q'){att=4000;guasti=0;perche='';this.pronto=true;this.rifiuti=0;this.detto='';this.mai=false;if(!mem('collegato')){mem('collegato',1);striscia();prima()}nota(`relay ${this.n}: collegato in ${sec(performance.now()-t)}`);stato();disegna();batti();this.svuota();this.altre('q')}
+        else if(j[0]==='EOSE')this.altre(j[1])}}
     catch(e){nota(`relay ${this.n}: ${this.pronto?'':'ERRORE '}${/HTTP 404/.test(errore(e))?'non pubblicato nella rete Tor, spento o irraggiungibile':errore(e)}`);if(!canali.some(c=>c!==this&&c.pronto)){if(!/HTTP 404/.test(errore(e))||!perche)perche=breve(errore(e));fase='';di(`Non collegato (${perche}), riprovo…`);if(!this.pronto&&tor_&&!/HTTP 404/.test(errore(e))&&++guasti>=3)rifaiTor()}}
     this.pronto=false;for(const f of this.ok.values())f([false,'collegamento perso']);this.ok.clear();this.w?.close?.().catch(()=>{});stato();await Promise.race([dorme(att),new Promise(r=>this.sveglia=r)])}}
-  async manda(ev){if(!this.pronto)return[false,'non collegato'];const p=new Promise(r=>{this.ok.set(ev.id,r);setTimeout(()=>r([false,'nessuna conferma']),60000)});try{await this.w.send(JSON.stringify(['EVENT',ev]))}catch(e){return[false,errore(e)]}return p}}
+  chiedi(id,f){this.pagine[id]={f,nuovi:0,old:Infinity,giro:0};return this.w.send(JSON.stringify(['REQ',id,f]))}
+  // Un relay restituisce al massimo un certo numero di buste: si torna indietro finche' ne escono di nuove.
+  altre(id){const g=this.pagine[id];if(!g)return;const base=id[0],vecchia=base+'_';if(id===vecchia)this.w.send(JSON.stringify(['CLOSE',id])).catch(()=>{});delete this.pagine[id];
+    if(!g.nuovi||g.giro>40)return;this.chiedi(vecchia,{...g.f,until:g.old}).catch(()=>{});this.pagine[vecchia].giro=g.giro+1}
+  // Dopo il letargo un collegamento puo' sembrare vivo e non portare piu' niente: gli si fa una domanda, e se tace lo si rifa'.
+  polso(){if(!this.pronto||this.sonda||Date.now()-this.sentito<20000)return;const t=Date.now();this.w.send(JSON.stringify(['REQ','b',{ids:['0'.repeat(64)],limit:1}])).catch(e=>this.rompi(e));
+    this.sonda=setTimeout(()=>{this.sonda=0;if(this.sentito>=t||!this.pronto)return;if(Date.now()-t>40000)return this.polso();guasti=2;this.rompi(Error('collegamento muto, lo rifaccio'))},25000)}
+  manda(ev){if(!this.pronto)return Promise.resolve([false,'non collegato']);return new Promise(ok=>{const fine=x=>{clearTimeout(t);if(this.ok.get(ev.id)===fine)this.ok.delete(ev.id);ok(x)},t=setTimeout(()=>fine([false,'nessuna conferma']),60000);this.ok.set(ev.id,fine);
+    Promise.resolve(this.w.send(JSON.stringify(['EVENT',ev]))).catch(e=>fine([false,errore(e)]))})}
+  // Ogni relay ha la sua coda: uno lento o arrivato tardi non ferma gli altri e riceve anche cio' che si era perso.
+  async svuota(){if(!this.pronto||fermo)return;if(this.inCorso){this.ancora=true;return}this.inCorso=true;clearTimeout(this.timer);let male=false;
+    try{do{this.ancora=false;male=false;for(const l of lavori(this.n)){if(!this.pronto||fermo)return;if(!l.serve())continue;const[ok,motivo]=await this.manda(l.ev());if(fermo)return;
+        if(ok){l.fatto();this.rifiuti=0;this.detto='';continue}male=true;if(this.pronto&&this.detto!==motivo){this.detto=motivo;nota(`${l.che}: ${this.n} non accetta, ${motivo}`)}if(motivo==='nessuna conferma')break}}while(this.ancora&&!male)}
+    finally{this.inCorso=false}
+    if(male&&this.pronto)this.timer=setTimeout(()=>this.svuota(),Math.min(8000*2**this.rifiuti++,600000))}}
 const canali=RELAY.map(r=>new Canale(...r));
-async function deposita(ev,che){const r=await Promise.all(canali.map(async c=>{const[ok,perche]=await c.manda(ev);if(!ok&&c.pronto)nota(`${che}: ${c.n} rifiuta, ${perche}`);return ok&&c.n}));return r.filter(Boolean)}
 const busta=(dest,testo,chiave,sk)=>{const t=Math.floor(Date.now()/1000);return finalizeEvent({kind:KIND,created_at:t,tags:[['t',dest],['expiration',String(t+7*GIORNO)]],content:nip44.encrypt(testo,chiave)},sk)};
 const perLui=(g,interno)=>{const e=generateSecretKey();return busta(g.c,JSON.stringify(interno),nip44.getConversationKey(e,g.k),e)}; // chiave esterna usa e getta: il relay non vede chi scrive
 /* ---------- arrivi ---------- */
-const visti=new Set(mem('visti')||[]);const visto=id=>{visti.add(id);mem('visti',[...visti].slice(-500))};
+const visti=new Set(mem(K('visti'))||[]);const visto=id=>{visti.add(id);mem(K('visti'),[...visti].slice(-1500))};
 function arriva(ev,via){if(!ev||visti.has(ev.id)&&ev.tags.some(t=>t[1]===io.c))return;if(!verifyEvent(ev))return;
   if(ev.kind===VIVO){let s;try{s=JSON.parse(nip44.decrypt(ev.content,CHIAVE))}catch{return}
-    if(ev.pubkey===io.k||Math.abs(Date.now()/1000-ev.created_at)>300)return;const v=vivi[ev.pubkey];if(v&&v.c>=ev.created_at&&v.s===s.s)return;const nuovo=!inLinea(ev.pubkey);
+    if(ev.pubkey===io.k||Math.abs(Date.now()/1000-ev.created_at)>300)return;const v=vivi[ev.pubkey];if(v&&(v.c>ev.created_at||v.c===ev.created_at&&v.s===s.s))return;const nuovo=!inLinea(ev.pubkey);
     vivi[ev.pubkey]={t:s.s==='via'?0:Date.now(),c:ev.created_at,s:UMORI[s.s]?s.s:'si'};if(nuovo&&s.s!=='via'){batti();if(gente[ev.pubkey])suono('entra')}disegna();return}
   if(ev.tags.some(t=>t[0]==='t'&&t[1]===STANZA)){let s;try{s=JSON.parse(nip44.decrypt(ev.content,CHIAVE))}catch{return}
     if(s.k!==ev.pubkey||s.k===io.k||typeof s.n!=='string'||!/^[0-9a-f]{32}$/.test(s.c))return;const g=gente[s.k];if(g&&g.d>=ev.created_at)return;
@@ -70,34 +95,35 @@ function arriva(ev,via){if(!ev||visti.has(ev.id)&&ev.tags.some(t=>t[1]===io.c))r
   let x;try{x=JSON.parse(nip44.decrypt(ev.content,nip44.getConversationKey(daHex(io.s),ev.pubkey)))}catch{return}
   if(!x||!verifyEvent(x)||!x.tags.some(t=>t[0]==='p'&&t[1]===io.k))return;const g=gente[x.pubkey];
   if(!g){attesa.push([ev,via]);return}
-  visto(ev.id);
-  if(x.kind===15){const y=msg.find(q=>q.id===x.content&&q.con===x.pubkey);if(y&&!y.letto){y.letto=Date.now();salva();nota(`CONSEGNATO a ${g.n} · ${durata(Math.round((y.letto-y.o)/1000))} dopo l’invio`);disegna()}return}
-  if(x.kind!==14)return;
-  const gia=msg.find(q=>q.id===x.id);if(gia){if(gia.da){gia.ric=0;salva();spedisciTutto()}return} // rispedito: la conferma si era persa
-  const o=+(x.tags.find(t=>t[0]==='ms')?.[1]||x.created_at*1000);msg.push({id:x.id,con:x.pubkey,t:x.content.slice(0,2000),o,r:Date.now(),da:1,via});salva();mem('tolti',(mem('tolti')||[]).filter(k=>k!==x.pubkey));suono('arrivo');
+  if(x.kind===15){visto(ev.id);const y=msg.find(q=>q.id===x.content&&q.con===x.pubkey);if(y&&!y.letto){y.letto=Date.now();salva();nota(`CONSEGNATO a ${g.n} · ${durata(Math.round((y.letto-y.o)/1000))} dopo l’invio`);disegna()}return}
+  if(x.kind!==14)return visto(ev.id);
+  const gia=msg.find(q=>q.id===x.id);if(gia){visto(ev.id);if(gia.da){gia.ric={};buste.delete('r'+gia.id);salva();spedisciTutto()}return} // rispedito: la conferma si era persa
+  const ms=+x.tags.find(t=>t[0]==='ms')?.[1],o=ms>0&&ms<9e12?ms:x.created_at*1000;msg.push({id:x.id,con:x.pubkey,t:x.content.slice(0,2000),o,r:Date.now(),da:1,via,ric:{}});if(!salva()){msg.pop();nota('memoria piena: messaggio non salvato, resta sul relay');return}
+  visto(ev.id);mem(K('tolti'),(mem(K('tolti'))||[]).filter(k=>k!==x.pubkey)); // prima salvato, poi segnato come visto, poi confermato
+  suono('arrivo');
   nota(`MESSAGGIO RICEVUTO da ${g.n} via ${via} · ${sec(performance.now())} dopo l’apertura · ${durata(Math.max(0,Math.round((Date.now()-o)/1000)))} dopo l’invio`);disegna();
   spedisciTutto()}
 const attesa=[];
 /* ---------- invio ---------- */
 // Sul relay una copia dura 7 giorni: finche' non risulta consegnata, chi scrive la rinnova alla prima apertura dopo 5.
-const RINNOVO=(+Q0.get('rinnovo')||5*GIORNO)*1000,daMandare=q=>!q.da&&!q.letto&&(!q.su||Date.now()-(q.dep||q.o)>RINNOVO);
+const RINNOVO=(+Q0.get('rinnovo')||5*GIORNO)*1000,copia=q=>Math.max(0,...Object.values(q.su));
 const interno=y=>finalizeEvent({kind:14,created_at:Math.floor(y.o/1000),tags:[['p',y.con],['ms',String(y.o)]],content:y.t},daHex(io.s)); // stesso contenuto, stesso id: chi lo ha gia' non lo vede doppio
-// Tutto cio' che manca viene riletto dalla memoria a ogni giro; una richiesta arrivata durante un giro ne fa partire un altro.
-let inCorso=false,ancora=false,timer=0;
-async function spedisciTutto(){if(fermo)return;if(inCorso){ancora=true;return}if(!canali.some(c=>c.pronto))return;inCorso=true;ancora=false;try{
-  for(const x of attesa.splice(0))if(!visti.has(x[0].id))arriva(...x);
-  if(!mem('scheda')||Date.now()-mem('scheda')>GIORNO*1000){const su=await deposita(busta(STANZA,JSON.stringify({n:io.n,k:io.k,c:io.c}),CHIAVE,daHex(io.s)),'presentazione');if(su.length){mem('scheda',Date.now());nota('presentato alla rete su '+su.join(' e '))}}
-  for(const y of msg.filter(daMandare)){const g=gente[y.con];if(!g)continue;const prima=!y.su,su=await deposita(perLui(g,interno(y)),'messaggio');if(!su.length)continue;y.su=su;y.dep=Date.now();salva();nota(prima?`copia accettata da ${su.join(' e ')} dopo ${sec(Date.now()-y.o)}`:'messaggio non ancora consegnato, copia rinnovata su '+su.join(' e '));disegna()}
-  for(const y of msg.filter(q=>q.da&&!q.ric)){const g=gente[y.con];if(!g)continue;const su=await deposita(perLui(g,finalizeEvent({kind:15,created_at:Math.floor(Date.now()/1000),tags:[['p',g.k]],content:y.id},daHex(io.s))),'conferma');if(su.length){y.ric=1;salva()}}
-  }finally{inCorso=false}
-  if(ancora)return spedisciTutto();
-  if(!mem('scheda')||msg.some(q=>gente[q.con]&&(q.da?!q.ric:daMandare(q)))){clearTimeout(timer);timer=setTimeout(spedisciTutto,8000)}}
+// La stessa busta per tutti i relay: chi riceve da due la riconosce come una sola.
+const buste=new Map(),imbusta=(id,crea)=>{const b=buste.get(id);if(b&&Date.now()-b.t<RINNOVO)return b.ev;const ev=crea();buste.set(id,{ev,t:Date.now()});return ev};
+// Cio' che manca su un relay, riletto dalla memoria a ogni giro.
+function lavori(n){const l=[],k=K('scheda_'+n),ora_=Date.now(),scheda=()=>Math.abs(Date.now()-(mem(k)||0))>GIORNO*1000;
+  if(scheda())l.push({che:'presentazione',serve:scheda,ev:()=>imbusta('scheda'+Math.floor(Date.now()/864e5),()=>busta(STANZA,JSON.stringify({n:io.n,k:io.k,c:io.c}),CHIAVE,daHex(io.s))),fatto(){mem(k,Date.now());nota('presentato alla rete su '+n)}});
+  for(const y of msg){const g=gente[y.con];if(!g)continue;
+    if(!y.da){const serve=()=>!y.letto&&!(Date.now()-(y.su[n]||0)<RINNOVO);if(serve())l.push({che:'messaggio',serve,ev:()=>imbusta(y.id,()=>perLui(g,interno(y))),fatto(){const prima=!fatto(y.su),rinnovo=y.su[n];y.su[n]=Date.now();salva();nota(prima?`copia accettata da ${n} dopo ${sec(Date.now()-y.o)}`:rinnovo?'messaggio non ancora consegnato, copia rinnovata su '+n:'altra copia su '+n);disegna()}})}
+    else{const serve=()=>!y.ric[n]&&(!fatto(y.ric)||ora_-y.r<7*GIORNO*1000);if(serve())l.push({che:'conferma',serve,ev:()=>imbusta('r'+y.id,()=>perLui(g,finalizeEvent({kind:15,created_at:Math.floor(Date.now()/1000),tags:[['p',g.k]],content:y.id},daHex(io.s)))),fatto(){y.ric[n]=Date.now();salva()}})}}
+  return l}
+function spedisciTutto(){if(fermo)return;for(const x of attesa.splice(0))if(!visti.has(x[0].id))arriva(...x);for(const c of canali)c.svuota()}
 /* ---------- presenza ----------
    Un battito al minuto finche' la pagina e' visibile: passa dal relay ma non viene conservato. */
 const vivi={},UMORI={si:'In linea',assente:'Assente',occupato:'Occupato',invisibile:'Invisibile'},inLinea=k=>Date.now()-(vivi[k]?.t||0)<150000;let umore=mem('umore')||'si';if(!UMORI[umore])umore='si';
 let ultimo=0;function batti(via){if(fermo||!io||umore==='invisibile'&&!via)return;if(!via&&Date.now()-ultimo<1500){clearTimeout(batti.t);batti.t=setTimeout(batti,1600);return}ultimo=Date.now();
   const ev=finalizeEvent({kind:VIVO,created_at:Math.floor(Date.now()/1000),tags:[['t',STANZA]],content:nip44.encrypt(JSON.stringify({s:via===true?'via':umore}),CHIAVE)},daHex(io.s));for(const c of canali)if(c.pronto)c.manda(ev)}
-setInterval(()=>{if(!document.hidden)batti();disegna()},60000);
+setInterval(()=>{if(!io||fermo)return;if(!document.hidden){batti();canali.forEach(c=>{c.polso();if(!c.rifiuti)c.svuota()})}disegna()},60000);
 /* ---------- suoni ----------
    Originali, generati qui. Solo a pagina aperta e visibile; con lo stato Occupato si tace. */
 let ac=null;addEventListener('pointerdown',()=>{try{ac??=new AudioContext();if(ac.state==='suspended')ac.resume()}catch{}});
@@ -111,12 +137,17 @@ const numero=k=>String(100000000+Number(BigInt('0x'+hex(sha256(daHex(k))).slice(
 const COL={si:['#ffd34d','#e8a51c'],assente:['#f3e7bd','#b9a25a'],occupato:['#f08a72','#b23a22'],invisibile:['#cfe0ee','#6d8ba3'],via:['#b9b7ad','#8d8b80']};
 const lampada=u=>{const[a,b]=COL[u]||COL.via,d=document.createElement('template');d.innerHTML=`<svg width="20" height="24" viewBox="0 0 20 24" aria-hidden="true"><path d="M6 5a4 4 0 0 1 8 0" fill="none" stroke="#3c3b35" stroke-width="1.6"/><path d="M4 5h12l1.5 3h-15z" fill="#3c3b35"/><path d="M4 8h12v10H4z" fill="${a}" stroke="#3c3b35" stroke-width="1.4"/><path d="M10 10c2 2.4 2.6 3.500 2.600 4.700a2.600 2.600 0 0 1-5.200 0C7.400 13.500 8 12.400 10 10z" fill="${b}"/><path d="M3 18h14v3H3z" fill="#3c3b35"/></svg>`;return d.content.firstChild};
 const busta_=()=>{const d=document.createElement('template');d.innerHTML='<svg class="busta" width="22" height="16" viewBox="0 0 22 16" role="img" aria-label="Messaggio nuovo"><path d="M1 1h20v14H1z" fill="#fff" stroke="#3c3b35" stroke-width="1.5"/><path d="M1 1l10 8L21 1" fill="none" stroke="#3c3b35" stroke-width="1.5"/></svg>';return d.content.firstChild};
-const dice=y=>y.letto?'Consegnato':!y.su?'Solo su questo telefono, non chiudere':'Copia cifrata sul relay, puoi chiudere';
+const dice=y=>y.letto?'Consegnato':!fatto(y.su)?'Solo su questo telefono, non chiudere':Date.now()-copia(y)>7*GIORNO*1000?'Copia scaduta, la rinnovo appena mi collego':'Copia cifrata sul relay, puoi chiudere';
+// Ogni contatto ha la sua bozza, conservata anche se Android chiude la pagina.
+const bozze=mem(K('bozze'))||{};let mostrato=null;const tieni=()=>{if(!mostrato)return;const t=$('#testo').value;if(t)bozze[mostrato]=t;else delete bozze[mostrato];mem(K('bozze'),bozze)};$('#testo').addEventListener('input',tieni);
+function cambiaChat(){if(mostrato===aperto)return;mostrato=aperto;$('#testo').value=bozze[aperto]||'';nonSicuro()}
+let sicuro=0,timerTogli;function nonSicuro(){clearTimeout(timerTogli);sicuro=0;$('#togli').textContent='Togli'}
+const quando=q=>Math.min(q.o,q.r||q.o); // un telefono con l'orologio avanti non tiene i suoi messaggi in fondo
 let ultima='';
-function disegna(){if(fermo||!io)return;const stat=k=>inLinea(k)?vivi[k].s:'via',tutti=Object.values(gente),tolti=mem('tolti')||[],stesso=n=>n.trim().toLowerCase(),omonimo=g=>stesso(g.n)===stesso(io.n)||tutti.some(x=>x.k!==g.k&&!tolti.includes(x.k)&&stesso(x.n)===stesso(g.n)),l=tutti.filter(g=>!tolti.includes(g.k)).sort((a,b)=>a.n.localeCompare(b.n)),nuovi=k=>msg.filter(q=>q.con===k&&q.da&&!q.v).length;
-  const g=gente[aperto];let c=0;$('#chat').hidden=!g;$('#dentro').classList.toggle('parla',!!g);
+function disegna(){if(fermo||!io)return;const stat=k=>inLinea(k)?vivi[k].s:'via',tutti=Object.values(gente),tolti=mem(K('tolti'))||[],stesso=n=>n.trim().toLowerCase(),omonimo=g=>stesso(g.n)===stesso(io.n)||tutti.some(x=>x.k!==g.k&&!tolti.includes(x.k)&&stesso(x.n)===stesso(g.n)),l=tutti.filter(g=>!tolti.includes(g.k)).sort((a,b)=>a.n.localeCompare(b.n)),nuovi=k=>msg.filter(q=>q.con===k&&q.da&&!q.v).length;
+  cambiaChat();const g=gente[aperto];let c=0;$('#chat').hidden=!g;$('#dentro').classList.toggle('parla',!!g);
   if(g){const box=$('#msg'),basso=box.scrollHeight-box.scrollTop-box.clientHeight<60||box.dataset.k!==g.k;$('#conChi').textContent=g.n+' · '+(UMORI[stat(g.k)]||'Non in linea');$('#suoNumero').textContent=numero(g.k);$('#etichetta').textContent='Messaggio per '+g.n;
-    const mm=msg.filter(q=>q.con===g.k).map(y=>{if(y.da&&!y.v&&!document.hidden){y.v=1;c=1}const p=nodo('p','',y.da?'suo':'mio');p.append(nodo('b',(y.da?g.n:io.n)+' ('+ora(y.o)+')'),nodo('span',y.t),nodo('small',y.da?'arrivato '+ora(y.r):dice(y)));return p});
+    const mm=msg.filter(q=>q.con===g.k).sort((a,b)=>quando(a)-quando(b)).map(y=>{if(y.da&&!y.v&&!document.hidden){y.v=1;c=1}const p=nodo('p','',y.da?'suo':'mio');p.append(nodo('b',(y.da?g.n:io.n)+' ('+ora(y.o)+')'),nodo('span',y.t),nodo('small',y.da?'arrivato '+ora(y.r):dice(y)));return p});
     box.replaceChildren(...mm);box.dataset.k=g.k;if(basso)box.scrollTop=1e9}
   if(c)salva();
   const tot=l.reduce((n,g)=>n+nuovi(g.k),0);document.title=(tot?`(${tot}) `:'')+'Io Ti Vedo';
@@ -146,10 +177,10 @@ $('#provaRelay').onclick=async()=>{const b=$('#provaRelay');b.disabled=true;let 
 $('#apriDiario').onclick=()=>{if(!history.state?.chat)history.pushState({chat:1},'');$('#diario').hidden=false};$('#x').onclick=()=>{$('#diario').hidden=true};
 // Il tasto Indietro di Android torna ai contatti invece di chiudere la finestra.
 addEventListener('popstate',()=>{$('#diario').hidden=true;aperto=null;disegna()});// Togliere un contatto lo nasconde soltanto qui. Se scrive di nuovo, ricompare.
-let sicuro=0;$('#togli').onclick=()=>{const b=$('#togli');if(Date.now()-sicuro>4000){sicuro=Date.now();b.textContent='Sicuro?';setTimeout(()=>b.textContent='Togli',4000);return}sicuro=0;b.textContent='Togli';mem('tolti',[...new Set([...(mem('tolti')||[]),aperto])]);nota('contatto tolto dalla lista');$('#indietro').click()};
+$('#togli').onclick=()=>{if(!sicuro){sicuro=1;$('#togli').textContent='Sicuro?';timerTogli=setTimeout(nonSicuro,4000);return}nonSicuro();mem(K('tolti'),[...new Set([...(mem(K('tolti'))||[]),aperto])]);nota('contatto tolto dalla lista');$('#indietro').click()};
 $('#indietro').onclick=()=>{if(history.state?.chat)history.back();else{aperto=null;disegna()}};$('#usaQui').onclick=()=>location.reload();
 $('#testo').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&matchMedia('(hover:hover)').matches){e.preventDefault();$('#modulo').requestSubmit()}};
-$('#modulo').onsubmit=e=>{e.preventDefault();const t=$('#testo').value.trim(),g=gente[aperto];if(!t||!g)return;const y={con:g.k,t:t.slice(0,2000),o:Date.now()};y.id=interno(y).id;msg.push(y);suono('invio');salva();$('#testo').value='';nota('messaggio scritto a '+g.n);disegna();spedisciTutto()};
+$('#modulo').onsubmit=e=>{e.preventDefault();const t=$('#testo').value.trim(),g=gente[aperto];if(!t||!g)return;const y={con:g.k,t:t.slice(0,2000),o:Date.now(),su:{}};y.id=interno(y).id;msg.push(y);if(!salva()){msg.pop();stato();return}suono('invio');$('#testo').value='';tieni();nota('messaggio scritto a '+g.n);disegna();spedisciTutto()};
 /* ---------- icona, inviti, aggiornamenti: tutto senza istruzioni ---------- */
 // Se la pagina ha cambiato indirizzo, l'app va riproposta: quella installata prima era un'altra.
 if(mem('percorso')!==location.pathname){if(mem('percorso')||/open-itv/i.test(location.pathname)){mem('niente',null);mem('installata',null);R=R.filter(x=>x[1]!=='icona installata')}mem('percorso',location.pathname)}
@@ -164,21 +195,23 @@ addEventListener('beforeinstallprompt',e=>{e.preventDefault();invito=e;if(mem('i
 $('#mettiIcona').onclick=()=>installata()?apriApp():chiediIcona();$('#nienteIcona').onclick=()=>{mem('niente',1);if(installata())$('#icona').hidden=true;else striscia()};
 $('#invita').onclick=async()=>{const url=location.origin+location.pathname+'#rete='+rete,b=$('#invita');try{if(navigator.share)await navigator.share({title:'Io Ti Vedo',text:'Scrivimi su Io Ti Vedo:',url});else{await navigator.clipboard.writeText(url);b.textContent='Link copiato';setTimeout(()=>b.textContent='Invita',2500)}}catch{}};
 let ultimoControllo=0;async function aggiorna(){if(fermo||document.hidden||Date.now()-ultimoControllo<300000)return;ultimoControllo=Date.now();try{const x=await fetch('versione.txt?'+Date.now(),{cache:'no-store'});if(!x.ok)return;const v=(await x.text()).trim();if(!/^[0-9a-z]{1,12}$/.test(v)||v===VERSIONE||sessionStorage.oicqV===v)return;
-  if($('#testo').value||inCorso){ultimoControllo=0;return}sessionStorage.oicqV=v;nota('versione '+v+' disponibile, aggiorno');location.replace(location.pathname+'?v='+v)}catch{}}
+  if($('#testo').value||canali.some(c=>c.inCorso)&&msg.some(q=>!q.da&&!fatto(q.su))){ultimoControllo=0;return}sessionStorage.oicqV=v;nota('versione '+v+' disponibile, aggiorno');location.replace(location.pathname+'?v='+v)}catch{}}
 setInterval(aggiorna,60000);
 /* ---------- ingresso ---------- */
 // Io Ti Vedo non manda avvisi. Chi aveva provato le versioni con il trillo viene ripulito qui.
 async function ripulisci(){try{for(const g of await navigator.serviceWorker?.getRegistrations()||[]){if(!g.scope.startsWith(new URL('.',location.href).href))continue;await(await g.pushManager?.getSubscription())?.unsubscribe();await g.unregister();nota('avvisi rimossi')}}catch(e){nota('pulizia avvisi: '+errore(e))}
-  if(io?.push){delete io.push;mem('io',io);mem('scheda',null)}for(const g of Object.values(gente)){delete g.e;delete g.p;delete g.a}salva()}
+  if(io?.push){delete io.push;mem('io',io);RELAY.forEach(x=>mem(K('scheda_'+x[0]),null))}for(const g of Object.values(gente)){delete g.e;delete g.p;delete g.a}salva()}
 let luce;const accendi=async()=>{try{luce=await navigator.wakeLock?.request('screen')}catch{}};
 function parti(){$('#ingresso').hidden=true;$('#dentro').hidden=false;$('#nome').textContent='Tu: '+io.n;$('#numero').textContent=numero(io.k);disegna();di('Avvio…');accendi();canali.forEach(c=>c.vivi());prima();striscia();aggiorna();navigator.storage?.persist?.().catch(()=>{})}
 $('#entra').onsubmit=e=>{e.preventDefault();const n=$('#mioNome').value.trim();if(!n)return;$('#entra button').disabled=true;const s=generateSecretKey();io={n:n.slice(0,30),s:hex(s),k:getPublicKey(s),c:hex(crypto.getRandomValues(new Uint8Array(16)))};mem('io',io);nota('entrato come '+io.n);parti()};
-document.addEventListener('visibilitychange',()=>{nota(document.hidden?'pagina nascosta':'pagina visibile');if(document.hidden)batti(true);else{aggiorna();batti();if(!canali.some(c=>c.pronto))canali.forEach(c=>c.sveglia?.());disegna();accendi()}});
+document.addEventListener('visibilitychange',()=>{if(altra)return;nota(document.hidden?'pagina nascosta':'pagina visibile');if(document.hidden)batti(true);else{aggiorna();batti();canali.forEach(c=>c.polso());if(!canali.some(c=>c.pronto))canali.forEach(c=>c.sveglia?.());disegna();accendi()}});
 if(history.state||location.search)history.replaceState(null,'',location.pathname);disegnaReg();
-(async()=>{if(!rete){$('#ingresso').hidden=true;$('#noRete').hidden=false;return}
+const vai=x=>{mem('altra',mem('rete'));mem('rete',x);location.replace(location.pathname)};
+if(mem('altra')&&mem('altra')!==rete){$('#cambiaRete').hidden=false;$('#cambiaRete').onclick=()=>vai(mem('altra'))}
+(async()=>{if(altra){$('#ingresso').hidden=true;$('#sceltaRete').hidden=false;$('#restaQui').onclick=()=>location.replace(location.pathname);$('#passaLa').onclick=()=>vai(altra);return}if(!rete){$('#ingresso').hidden=true;$('#noRete').hidden=false;return}
   // Funziona la finestra che si sta guardando: tornando davanti riprende il posto da sola. Una scheda nascosta non lo prende mai.
   if(document.hidden)await new Promise(r=>document.addEventListener('visibilitychange',function f(){if(!document.hidden){document.removeEventListener('visibilitychange',f);r()}}));
   const riprendi=()=>{if(fermo&&!document.hidden)location.reload()};document.addEventListener('visibilitychange',riprendi);addEventListener('focus',riprendi);addEventListener('pageshow',e=>{if(e.persisted)riprendi()});
   if(navigator.locks)await new Promise(ok=>{navigator.locks.request('oicq15',{steal:true},()=>{ok();return new Promise(()=>{})}).catch(()=>{fermo=true;$('#dentro').hidden=true;$('#ingresso').hidden=true;$('#doppia').hidden=false;tor_?.then(c=>c.close()).catch(()=>{});for(const c of canali){c.pronto=false;c.sveglia?.()}})});
-  io=mem('io');gente=mem('gente')||{};msg=mem('msg')||[];
+  io=mem('io');gente=mem(K('gente'))||{};msg=leggiMsg();Object.assign(bozze,mem(K('bozze'))||{});
   await ripulisci();if(io)parti()})();
