@@ -4,7 +4,7 @@
  "short_name": "Io Ti Vedo",
  "description": "Messaggi cifrati fra telefoni, attraverso Tor.",
  "lang": "it",
- "start_url": "./",
+ "start_url": "./index.html",
  "scope": "./",
  "display": "standalone",
  "background_color": "#1b332d",
