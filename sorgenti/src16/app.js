@@ -3,7 +3,7 @@ import * as nip44 from 'nostr-tools/nip44';
 import {sha256} from '@noble/hashes/sha2.js';
 const $=s=>document.querySelector(s),dorme=ms=>new Promise(r=>setTimeout(r,ms)),T=x=>new TextEncoder().encode(x);
 const RELAY=[['oxtr','ws://oxtrdevav64z64yb7x6rjg4ntzqjhedm5b5zjqulugknhzr46ny2qbad.onion'],['gnostr2','ws://gnostr2jnapk72mnagq3cuykfon73temzp77hcbncn4silgt77boruid.onion']];
-const Q0=new URLSearchParams(location.search),VERSIONE='033',KIND=4243,VIVO=24243,GIORNO=86400;
+const Q0=new URLSearchParams(location.search),VERSIONE='034',KIND=4243,VIVO=24243,GIORNO=86400;
 const hex=b=>[...b].map(x=>x.toString(16).padStart(2,'0')).join(''),daHex=h=>Uint8Array.from(h.match(/../g),x=>parseInt(x,16)),H=x=>/^[0-9a-f]{64}$/.test(x);
 let pieno=false; // il telefono non accetta piu' dati: si dice, e non si conferma niente che non sia stato salvato
 let fermo=false; // un'altra finestra ha preso il posto di questa: non scrivere piu' niente
@@ -219,12 +219,12 @@ $('#provaRelay').onclick=async()=>{const b=$('#provaRelay');b.disabled=true;let 
       fatti++;if(r.includes('CONSERVA'))buoni++;nota(`relay ${n}: ${r.length===2?'nostro '+r[0]+' · standard '+r[1]:r[0]}`);conta()}}));nota(`prova dei relay: fine, buoni ${buoni} su ${CANDIDATI.length}`)}
   catch(e){nota('prova dei relay: ERRORE '+errore(e))}
   luce2?.release().catch(()=>{});b.disabled=false;b.textContent=`Fatto: buoni ${buoni}. Ora copia i risultati`};
-$('#apriDiario').onclick=()=>{if(!history.state?.chat)history.pushState({chat:1},'');$('#diario').hidden=false};$('#x').onclick=$('#x2').onclick=()=>{if(history.state?.chat)history.back();else $('#diario').hidden=$('#nuovo').hidden=true};
+$('#apriDiario').onclick=()=>{if(!history.state?.chat)history.pushState({chat:1},'');$('#diario').hidden=false};$('#x').onclick=$('#x2').onclick=$('#x3').onclick=()=>{if(history.state?.chat)history.back();else $('#diario').hidden=$('#nuovo').hidden=$('#rimettiBox').hidden=true};
 $('#aggiungi').onclick=()=>{if(!history.state?.chat)history.pushState({chat:1},'');$('#esito').textContent='';$('#suo').value='';$('#nuovo').hidden=false;$('#suo').focus()};
 $('#cerca').onsubmit=async e=>{e.preventDefault();$('#esito').textContent='Un momento…';const t=await aggiungi($('#suo').value);$('#esito').textContent=t;if(!t)$('#x2').click()};
 const mostraMe=()=>{$('#nome').textContent='Tu: '+io.n;$('#numero').textContent=$('#mioNumero').textContent=io.num||'…'};
 // Il tasto Indietro di Android torna ai contatti invece di chiudere la finestra.
-addEventListener('popstate',()=>{$('#diario').hidden=$('#nuovo').hidden=true;aperto=null;disegna()});// Togliere un contatto lo nasconde soltanto qui. Se scrive di nuovo, ricompare.
+addEventListener('popstate',()=>{$('#diario').hidden=$('#nuovo').hidden=$('#rimettiBox').hidden=true;aperto=null;disegna()});// Togliere un contatto lo nasconde soltanto qui. Se scrive di nuovo, ricompare.
 $('#togli').onclick=()=>{if(!sicuro){sicuro=1;$('#togli').textContent='Sicuro?';timerTogli=setTimeout(nonSicuro,4000);return}nonSicuro();mem('tolti',[...new Set([...tolti(),aperto])]);nota('contatto tolto dalla lista');$('#indietro').click()};
 $('#indietro').onclick=()=>{if(history.state?.chat)history.back();else{aperto=null;disegna()}};$('#usaQui').onclick=()=>location.reload();
 $('#testo').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&matchMedia('(hover:hover)').matches){e.preventDefault();$('#modulo').requestSubmit()}};
@@ -233,14 +233,22 @@ $('#modulo').onsubmit=e=>{e.preventDefault();const t=$('#testo').value.trim(),g=
 // Se la pagina ha cambiato indirizzo, l'app va riproposta: quella installata prima era un'altra.
 const percorso=location.pathname.replace(/index\.html$/,'');
 if(mem('percorso')!==percorso){if(mem('percorso')||/open-itv/i.test(percorso)){mem('niente',null);mem('installata',null);R=R.filter(x=>x[1]!=='icona installata')}mem('percorso',percorso)}
+// Dalla 034 l'app ha un'identita' sua: prima la condivideva col vecchio sito. L'icona si ripropone una volta a tutti.
+if(!mem('identita')){mem('niente',null);mem('installata',null);R=R.filter(x=>x[1]!=='icona installata');mem('reg',R);mem('identita',1)}
 const comeApp=()=>matchMedia('(display-mode: standalone)').matches;let invito=null;
 const chiediIcona=async()=>{const i=invito;if(!i)return;invito=null;try{await i.prompt();const{outcome}=await i.userChoice;nota('icona: '+(outcome==='accepted'?'accettata':'rifiutata'))}catch(e){nota('icona: '+errore(e))}striscia()};
 // Installata ma ancora nella scheda del browser: un tocco passa alla finestra dell'app.
 const installata=()=>!!mem('installata')||R.some(x=>x[1]==='icona installata');
 function apriApp(){nota('passo alla finestra di Io Ti Vedo');location.href='intent://'+location.host+location.pathname+'#Intent;scheme=https;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end'}
-function striscia(){if(!mem('collegato')){$('#icona').hidden=true;return} // prima il collegamento: uscire dalla pagina adesso lo farebbe ripartire da zero
+function striscia(){pannello();if(!mem('collegato')){$('#icona').hidden=true;return} // prima il collegamento: uscire dalla pagina adesso lo farebbe ripartire da zero
   if(installata()&&!comeApp()&&io){$('#icona').hidden=false;$('#mettiIcona').hidden=false;$('#mettiIcona').textContent='Apri';$('#iconaTesto').textContent='È già fra le tue app';return}$('#mettiIcona').textContent='Installa';const f=/Firefox\//.test(navigator.userAgent)&&/Android/.test(navigator.userAgent),no=comeApp()||mem('niente')||!io;$('#icona').hidden=no||!(invito||f);$('#mettiIcona').hidden=!invito;$('#iconaTesto').textContent=invito?'Tienila tra le tue app':'Per avere l’icona: menu ⋮ di Firefox, poi Installa'}
-addEventListener('beforeinstallprompt',e=>{e.preventDefault();invito=e;if(mem('installata')){mem('installata',null);R=R.filter(x=>x[1]!=='icona installata');mem('reg',R)}striscia()});addEventListener('appinstalled',()=>{nota('icona installata');mem('installata',1);striscia()});
+// Rimettere l'icona: una pagina non puo' togliere un'app da Android. Si spiega come fare, e al ritorno si propone subito quella nuova.
+let messa=false;function pannello(){if($('#rimettiBox').hidden)return;const f=/Firefox\//.test(navigator.userAgent),app=comeApp();
+  $('#rimettiTesto').textContent=messa?'Fatto: l’icona nuova è fra le tue app. Usa quella. La vecchia, se c’è ancora, puoi ignorarla.':app?'Sei già nell’app, e questa icona funziona. Se ne hai un’altra che dà errore, tienila premuta e scegli «Disinstalla».':invito?'Tocca «Installa»: creo l’icona giusta. Non serve togliere prima la vecchia.':f?'1. Tieni premuta la vecchia icona e toglila.\n2. Torna qui, apri il menu ⋮ di Firefox e scegli «Installa».':'1. Vai alla vecchia icona e tienila premuta.\n2. Scegli «Disinstalla».\n3. Torna qui: ti propongo subito quella nuova.';
+  $('#rimettiOra').hidden=messa||app||!invito}
+$('#rimetti').onclick=()=>{$('#diario').hidden=true;$('#rimettiBox').hidden=false;if(!history.state?.chat)history.pushState({chat:1},'');pannello()};$('#rimettiOra').onclick=()=>chiediIcona();
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!fermo&&!$('#rimettiBox').hidden&&!invito&&!messa&&!comeApp()){try{sessionStorage.setItem('oicq15_rimetti','1')}catch{}location.reload()}});
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();invito=e;if(mem('installata')){mem('installata',null);R=R.filter(x=>x[1]!=='icona installata');mem('reg',R)}striscia()});addEventListener('appinstalled',()=>{nota('icona installata');mem('installata',1);messa=true;striscia()});
 $('#mettiIcona').onclick=()=>installata()?apriApp():chiediIcona();$('#nienteIcona').onclick=()=>{mem('niente',1);if(installata())$('#icona').hidden=true;else striscia()};
 // Il link e' sempre lo stesso e non contiene niente: il numero sta scritto nel messaggio. Col nome del file, perche' l'indirizzo corto su GitHub a volte da' 404.
 const invitaCon=b=>async()=>{if(!io.num)return;const url=new URL('index.html',location.href).href,testo='Scrivimi su Io Ti Vedo. Il mio numero è '+io.num,era=b.textContent;try{if(navigator.share)await navigator.share({title:'Io Ti Vedo',text:testo,url});else{await navigator.clipboard.writeText(testo+'\n'+url);b.textContent='Copiato';setTimeout(()=>b.textContent=era,2500)}}catch{}};
@@ -253,7 +261,7 @@ setInterval(aggiorna,60000);
 async function ripulisci(){try{for(const g of await navigator.serviceWorker?.getRegistrations()||[]){if(!g.scope.startsWith(new URL('.',location.href).href))continue;await(await g.pushManager?.getSubscription())?.unsubscribe();await g.unregister();nota('avvisi rimossi')}}catch(e){nota('pulizia avvisi: '+errore(e))}
   if(io?.push){delete io.push;mem('io',io)}}
 let luce;const accendi=async()=>{try{luce=await navigator.wakeLock?.request('screen')}catch{}};
-function parti(){$('#ingresso').hidden=true;$('#dentro').hidden=false;mostraMe();prepara();disegna();di('Avvio…');accendi();canali.forEach(c=>c.vivi());prima();striscia();aggiorna();navigator.storage?.persist?.().catch(()=>{})}
+function parti(){$('#ingresso').hidden=true;$('#dentro').hidden=false;mostraMe();prepara();disegna();di('Avvio…');accendi();canali.forEach(c=>c.vivi());prima();striscia();try{if(sessionStorage.getItem('oicq15_rimetti')){sessionStorage.removeItem('oicq15_rimetti');$('#rimetti').click()}}catch{}aggiorna();navigator.storage?.persist?.().catch(()=>{})}
 $('#entra').onsubmit=e=>{e.preventDefault();const n=$('#mioNome').value.trim();if(!n)return;$('#entra button').disabled=true;const s=generateSecretKey();io={n:n.slice(0,30),s:hex(s),k:getPublicKey(s),c:hex(crypto.getRandomValues(new Uint8Array(16)))};mem('io',io);nota('entrato come '+io.n);parti()};
 document.addEventListener('visibilitychange',()=>{nota(document.hidden?'pagina nascosta':'pagina visibile');if(document.hidden)batti(true);else{aggiorna();batti();canali.forEach(c=>c.polso());if(!canali.some(c=>c.pronto))canali.forEach(c=>c.sveglia?.());disegna();accendi()}});
 if(history.state||location.search)history.replaceState(null,'',location.pathname);disegnaReg();
