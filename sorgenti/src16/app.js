@@ -3,7 +3,7 @@ import * as nip44 from 'nostr-tools/nip44';
 import {sha256} from '@noble/hashes/sha2.js';
 const $=s=>document.querySelector(s),dorme=ms=>new Promise(r=>setTimeout(r,ms)),T=x=>new TextEncoder().encode(x);
 const RELAY=[['oxtr','ws://oxtrdevav64z64yb7x6rjg4ntzqjhedm5b5zjqulugknhzr46ny2qbad.onion'],['gnostr2','ws://gnostr2jnapk72mnagq3cuykfon73temzp77hcbncn4silgt77boruid.onion']];
-const Q0=new URLSearchParams(location.search),VERSIONE='035',KIND=4243,VIVO=24243,GIORNO=86400;
+const Q0=new URLSearchParams(location.search),VERSIONE='036',KIND=4243,VIVO=24243,GIORNO=86400;
 const hex=b=>[...b].map(x=>x.toString(16).padStart(2,'0')).join(''),daHex=h=>Uint8Array.from(h.match(/../g),x=>parseInt(x,16)),H=x=>/^[0-9a-f]{64}$/.test(x);
 let pieno=false; // il telefono non accetta piu' dati: si dice, e non si conferma niente che non sia stato salvato
 let fermo=false; // un'altra finestra ha preso il posto di questa: non scrivere piu' niente
@@ -233,23 +233,24 @@ $('#modulo').onsubmit=e=>{e.preventDefault();const t=$('#testo').value.trim(),g=
 // Se la pagina ha cambiato indirizzo, l'app va riproposta: quella installata prima era un'altra.
 const percorso=location.pathname.replace(/index\.html$/,'');
 if(mem('percorso')!==percorso){if(mem('percorso')||/open-itv/i.test(percorso)){mem('niente',null);mem('installata',null);R=R.filter(x=>x[1]!=='icona installata')}mem('percorso',percorso)}
-// Dalla 034 l'app ha un'identita' sua: prima la condivideva col vecchio sito. L'icona si ripropone una volta a tutti.
-if(!mem('identita')){mem('niente',null);mem('installata',null);R=R.filter(x=>x[1]!=='icona installata');mem('reg',R);mem('identita',1)}
+// L'icona si ripropone una volta a tutti.
+if(mem('identita')!==2){mem('niente',null);mem('installata',null);R=R.filter(x=>x[1]!=='icona installata');mem('reg',R);mem('identita',2)}
 const comeApp=()=>matchMedia('(display-mode: standalone)').matches;let invito=null;
 const chiediIcona=async()=>{const i=invito;if(!i)return;invito=null;try{await i.prompt();const{outcome}=await i.userChoice;nota('icona: '+(outcome==='accepted'?'accettata':'rifiutata'))}catch(e){nota('icona: '+errore(e))}striscia()};
 // Installata ma ancora nella scheda del browser: un tocco passa alla finestra dell'app.
 const installata=()=>!!mem('installata')||R.some(x=>x[1]==='icona installata');
 function apriApp(){nota('passo alla finestra di Io Ti Vedo');location.href='intent://'+location.host+location.pathname+'#Intent;scheme=https;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end'}
 function striscia(){pannello();if(!mem('collegato')){$('#icona').hidden=true;return} // prima il collegamento: uscire dalla pagina adesso lo farebbe ripartire da zero
-  if(installata()&&!comeApp()&&io){$('#icona').hidden=false;$('#mettiIcona').hidden=false;$('#mettiIcona').textContent='Apri';$('#iconaTesto').textContent='È già fra le tue app';return}$('#mettiIcona').textContent='Installa';const f=/Android/.test(navigator.userAgent)&&(/Firefox\//.test(navigator.userAgent)||zitto),no=comeApp()||mem('niente')||!io;$('#icona').hidden=no||!(invito||f);$('#mettiIcona').hidden=!invito;$('#iconaTesto').textContent=invito?'Tienila tra le tue app':/Firefox\//.test(navigator.userAgent)?'Per avere l’icona: menu ⋮ di Firefox, poi Installa':'Per avere l’icona: menu ⋮ di Chrome, poi «Aggiungi a schermata Home»'}
+  if((installata()||zitto)&&!comeApp()&&io&&!mem('niente')){$('#icona').hidden=false;$('#mettiIcona').hidden=false;$('#mettiIcona').textContent='Apri';$('#iconaTesto').textContent='È già fra le tue app';return}$('#mettiIcona').textContent='Installa';const f=/Android/.test(navigator.userAgent)&&/Firefox\//.test(navigator.userAgent),no=comeApp()||mem('niente')||!io;$('#icona').hidden=no||!(invito||f);$('#mettiIcona').hidden=!invito;$('#iconaTesto').textContent=invito?'Tienila tra le tue app':'Per avere l’icona: menu ⋮ di Firefox, poi Installa'}
 // Rimettere l'icona: una pagina non puo' togliere un'app da Android. Si spiega come fare, e al ritorno si propone subito quella nuova.
-// A volte Chrome non propone niente, per esempio se crede che l'app ci sia gia': dopo un po' si indica il suo menu.
-let zitto=false;setTimeout(()=>{if(!invito&&!comeApp()&&!mem('installata')){zitto=true;nota('icona: il browser non la propone');striscia()}},12000);
+// Provato in Chromium: non propone di installare solo quando l'app c'e' gia'. Allora si offre di aprirla, e aprendola l'icona prende l'indirizzo nuovo.
+// L'identita' nel manifest deve restare «./», la stessa delle prime versioni: e' cosi' che l'icona nuova prende il posto della vecchia.
+let zitto=false;setTimeout(()=>{if(!invito&&!comeApp()&&!mem('installata')&&/Android.*Chrome\//.test(navigator.userAgent)){zitto=true;nota('icona: Chrome non la propone, l’app c’è già');striscia()}},12000);
 let messa=false;function pannello(){if($('#rimettiBox').hidden)return;const f=/Firefox\//.test(navigator.userAgent),app=comeApp();
-  $('#rimettiTesto').textContent=messa?'Fatto: l’icona nuova è fra le tue app. Usa quella. La vecchia, se c’è ancora, puoi ignorarla.':app?'Sei già nell’app, e questa icona funziona. Se ne hai un’altra che dà errore, tienila premuta e scegli «Disinstalla».':invito?'Tocca «Installa»: creo l’icona giusta. Non serve togliere prima la vecchia.':f?'1. Tieni premuta la vecchia icona e toglila.\n2. Torna qui, apri il menu ⋮ di Firefox e scegli «Installa».':'1. Tocca il menu ⋮ di Chrome, in alto a destra.\n2. Scegli «Aggiungi a schermata Home».\n3. Conferma: nasce l’icona nuova.';
-  $('#rimettiOra').hidden=messa||app||!invito}
-$('#rimetti').onclick=()=>{$('#diario').hidden=true;$('#rimettiBox').hidden=false;if(!history.state?.chat)history.pushState({chat:1},'');pannello()};$('#rimettiOra').onclick=()=>chiediIcona();
-addEventListener('beforeinstallprompt',e=>{e.preventDefault();invito=e;if(mem('installata')){mem('installata',null);R=R.filter(x=>x[1]!=='icona installata');mem('reg',R)}striscia()});addEventListener('appinstalled',()=>{nota('icona installata');mem('installata',1);messa=true;striscia()});
+  $('#rimettiTesto').textContent=messa?'Fatto: l’icona nuova è fra le tue app. Usa quella. La vecchia, se c’è ancora, puoi ignorarla.':app?'Sei già nell’app, e questa icona funziona. Se ne hai un’altra che dà errore, tienila premuta e scegli «Disinstalla».':invito?'Tocca «Installa»: creo l’icona giusta. Prende il posto della vecchia.':f?'1. Tieni premuta la vecchia icona e toglila.\n2. Torna qui, apri il menu ⋮ di Firefox e scegli «Installa».':'L’app c’è già su questo telefono. Tocca «Apri»: da lì l’icona si aggiorna da sola.';
+  $('#rimettiOra').hidden=messa||app||!invito&&f;$('#rimettiOra').textContent=invito?'Installa':'Apri'}
+$('#rimetti').onclick=()=>{$('#diario').hidden=true;$('#rimettiBox').hidden=false;if(!history.state?.chat)history.pushState({chat:1},'');pannello()};$('#rimettiOra').onclick=()=>invito?chiediIcona():apriApp();
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();invito=e;zitto=false;if(mem('installata')){mem('installata',null);R=R.filter(x=>x[1]!=='icona installata');mem('reg',R)}striscia()});addEventListener('appinstalled',()=>{nota('icona installata');mem('installata',1);messa=true;striscia()});
 $('#mettiIcona').onclick=()=>installata()?apriApp():chiediIcona();$('#nienteIcona').onclick=()=>{mem('niente',1);if(installata())$('#icona').hidden=true;else striscia()};
 // Il link e' sempre lo stesso e non contiene niente: il numero sta scritto nel messaggio. Col nome del file, perche' l'indirizzo corto su GitHub a volte da' 404.
 const invitaCon=b=>async()=>{if(!io.num)return;const url=new URL('index.html',location.href).href,testo='Scrivimi su Io Ti Vedo. Il mio numero è '+io.num,era=b.textContent;try{if(navigator.share)await navigator.share({title:'Io Ti Vedo',text:testo,url});else{await navigator.clipboard.writeText(testo+'\n'+url);b.textContent='Copiato';setTimeout(()=>b.textContent=era,2500)}}catch{}};
