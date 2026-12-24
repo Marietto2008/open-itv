@@ -3,7 +3,7 @@ import * as nip44 from 'nostr-tools/nip44';
 import {sha256} from '@noble/hashes/sha2.js';
 const $=s=>document.querySelector(s),dorme=ms=>new Promise(r=>setTimeout(r,ms)),T=x=>new TextEncoder().encode(x);
 const RELAY=[['oxtr','ws://oxtrdevav64z64yb7x6rjg4ntzqjhedm5b5zjqulugknhzr46ny2qbad.onion'],['gnostr2','ws://gnostr2jnapk72mnagq3cuykfon73temzp77hcbncn4silgt77boruid.onion']];
-const Q0=new URLSearchParams(location.search),VERSIONE='030',KIND=4243,VIVO=24243,GIORNO=86400;
+const Q0=new URLSearchParams(location.search),VERSIONE='031',KIND=4243,VIVO=24243,GIORNO=86400;
 const hex=b=>[...b].map(x=>x.toString(16).padStart(2,'0')).join(''),daHex=h=>Uint8Array.from(h.match(/../g),x=>parseInt(x,16)),H=x=>/^[0-9a-f]{64}$/.test(x);
 let pieno=false; // il telefono non accetta piu' dati: si dice, e non si conferma niente che non sia stato salvato
 let fermo=false; // un'altra finestra ha preso il posto di questa: non scrivere piu' niente
@@ -20,15 +20,19 @@ const m=location.hash.match(/^#rete=([a-z0-9-]{12,64})$/);if(location.hash)histo
 const altra=m&&mem('io')&&mem('rete')&&mem('rete')!==m[1]?m[1]:null;if(m&&!altra){mem('rete',m[1]);if(!mem('io'))mem('prima',m[1])}if(!mem('prima')&&mem('rete'))mem('prima',mem('rete'));
 const rete=mem('rete'),STANZA=rete&&hex(sha256(T('openicq stanza '+rete))).slice(0,32),CHIAVE=rete&&sha256(T('openicq chiave '+rete));
 const stanzaDi=r=>hex(sha256(T('openicq stanza '+r))).slice(0,32),KR=(k,r)=>!r||r===mem('prima')?k:k+'_'+stanzaDi(r).slice(0,8),K=k=>KR(k,rete);
-const GRUPPO=rete&&STANZA.slice(0,16); // viaggia dentro il messaggio cifrato: la casella e' una sola, il gruppo lo dice il messaggio
+const gruppoDi=r=>stanzaDi(r).slice(0,16),GRUPPO=rete&&gruppoDi(rete); // viaggia dentro la busta cifrata: la casella e' una sola, il gruppo lo dice la busta
+const reti=()=>[...new Set([rete,mem('prima'),mem('altra'),...(mem('reti')||[])].filter(Boolean))]; // tutti i gruppi di questo telefono, per primo quello aperto
 // Per ogni relay: quando ha accettato la copia (su) o la ricevuta (ric). Le versioni fino alla 028 tenevano un solo segno per tutti.
-const leggiMsg=()=>(mem(K('msg'))||[]).map(q=>{if(q.da)q.ric=q.ric===1?Object.fromEntries(RELAY.map(x=>[x[0],1])):q.ric||{};else if(!q.su||Array.isArray(q.su)){q.su=Object.fromEntries((q.su||[]).map(n=>[n,q.dep||q.o]));delete q.dep}return q});
+const leggiMsg=()=>(mem(K('msg'))||[]).map(q=>{if(q.da)q.ric=q.ric===1?Object.fromEntries(RELAY.map(x=>[x[0],1])):q.ric||{};else if(!q.su||Array.isArray(q.su)){q.su=Object.fromEntries((q.su||[]).map(n=>[n,q.dep||q.o]));delete q.dep}
+  // Fino alla 029 su era la data dell'accettazione. La busta non e' piu' vecchia del messaggio: si parte da li', al peggio si rinnova una volta in piu'.
+  if(!q.da&&!q.letto&&!mem(K('schema')))for(const n in q.su)q.su[n]=Math.min(q.su[n],q.o);return q});
 const fatto=x=>Object.keys(x).length>0;
 // Una ricevuta va lasciata su ogni relay, ma dopo 7 giorni basta quella gia' accettata.
 const daConfermare=(q,n)=>!fatto(q.ric)&&(!n||!q.ric[n])||Date.now()-q.r<7*GIORNO*1000&&(n?!q.ric[n]:RELAY.some(x=>!q.ric[x[0]]));
 let io=mem('io'),gente=mem(K('gente'))||{},msg=leggiMsg(),aperto=null;
 // Si alleggerisce solo la cronologia conclusa: mai un messaggio da consegnare, da leggere o da confermare.
 const salva=()=>{const da=msg.length-300;if(da>0)msg=msg.filter((q,i)=>i>=da||(q.da?daConfermare(q)||!q.v:!q.letto));const a=mem(K('gente'),gente),b=mem(K('msg'),msg);return a&&b};
+const msgDi=r=>r===rete?msg:mem(KR('msg',r))||[],genteDi=r=>r===rete?gente:mem(KR('gente',r))||{},scrivi=(r,l)=>{if(r!==rete)return mem(KR('msg',r),l);msg=l;return salva()};
 /* ---------- Tor e relay ---------- */
 const db=(modo,f)=>new Promise((ok,no)=>{const q=indexedDB.open('oicq13',1);q.onupgradeneeded=()=>q.result.createObjectStore('x');q.onerror=()=>no(q.error);q.onsuccess=()=>{const t=q.result.transaction('x',modo),r=f(t.objectStore('x'));t.oncomplete=()=>{q.result.close();ok(r.result)};t.onabort=()=>no(t.error)}});
 let fase='',inizio=0;const di=t=>{if(!fase)inizio=Date.now();fase=t;stato()};
@@ -87,7 +91,7 @@ class Canale{ // un collegamento stabile per relay: riceve in tempo reale e conf
       if(A.size)this.timer=setTimeout(()=>this.svuota(),Math.max(50,Math.min(...[...A.values()].map(a=>a.dopo))-Date.now()))}}}}
 const canali=RELAY.map(r=>new Canale(...r));
 const busta=(dest,testo,chiave,sk)=>{const t=Math.floor(Date.now()/1000);return finalizeEvent({kind:KIND,created_at:t,tags:[['t',dest],['expiration',String(t+7*GIORNO)]],content:nip44.encrypt(testo,chiave)},sk)};
-const perLui=(g,interno)=>{const e=generateSecretKey();return busta(g.c,JSON.stringify(interno),nip44.getConversationKey(e,g.k),e)}; // chiave esterna usa e getta: il relay non vede chi scrive
+const perLui=(g,interno)=>{const e=generateSecretKey();return busta(g.c,JSON.stringify({...interno,g:GRUPPO}),nip44.getConversationKey(e,g.k),e)}; // chiave esterna usa e getta: il relay non vede chi scrive
 /* ---------- arrivi ---------- */
 const visti=new Set(mem(K('visti'))||[]);const visto=id=>{visti.add(id);mem(K('visti'),[...visti].slice(-1500))};
 function arriva(ev,via){if(!ev||visti.has(ev.id)&&ev.tags.some(t=>t[1]===io.c))return;if(!verifyEvent(ev))return;
@@ -98,19 +102,28 @@ function arriva(ev,via){if(!ev||visti.has(ev.id)&&ev.tags.some(t=>t[1]===io.c))r
     if(s.k!==ev.pubkey||s.k===io.k||typeof s.n!=='string'||!/^[0-9a-f]{32}$/.test(s.c))return;const g=gente[s.k];if(g&&g.d>=ev.created_at)return;
     gente[s.k]={k:s.k,n:s.n.slice(0,30),c:s.c,d:ev.created_at};salva();if(!g)nota('contatto trovato: '+gente[s.k].n);disegna();stato();spedisciTutto();return}
   let x;try{x=JSON.parse(nip44.decrypt(ev.content,nip44.getConversationKey(daHex(io.s),ev.pubkey)))}catch{return}
-  if(!x||!verifyEvent(x)||!x.tags.some(t=>t[0]==='p'&&t[1]===io.k))return;const gr=x.tags.find(t=>t[0]==='g')?.[1];
-  if(gr&&gr!==GRUPPO){visto(ev.id);if(x.kind===14&&!mem('posta')){mem('posta',1);nota('c’è un messaggio nell’altro gruppo');posta()}return} // lo si legge la', tornando in quel gruppo
-  const g=gente[x.pubkey];
+  if(!x||!verifyEvent(x)||!x.tags.some(t=>t[0]==='p'&&t[1]===io.k))return;if(x.kind!==14&&x.kind!==15)return visto(ev.id);
+  // Il gruppo sta nel messaggio firmato (dalla 030) o accanto, nella busta (dalla 031, anche per i messaggi scritti prima).
+  const di=x.pubkey,gr=x.tags.find(t=>t[0]==='g')?.[1]||x.g,tutte=reti(),noti=tutte.filter(r=>genteDi(r)[di]),suo=q=>q.id===x.id&&q.da;
+  if(gr&&!tutte.some(r=>gruppoDi(r)===gr))return visto(ev.id);
+  if(x.kind===15){for(const r of tutte){const l=msgDi(r),y=l.find(q=>q.id===x.content&&q.con===di&&!q.da);if(!y)continue;
+      if(!y.letto){y.letto=Date.now();if(!scrivi(r,l)){delete y.letto;stato();return}nota(`CONSEGNATO a ${genteDi(r)[di]?.n} · ${durata(Math.round((y.letto-y.o)/1000))} dopo l’invio`);disegna()}return visto(ev.id)}
+    if(noti.length)visto(ev.id);else attesa.push([ev,via]);return}
+  // Senza indicazione, da chi sta in piu' gruppi: va nel primo, perche' chi scrive cosi' usa una versione di quando il gruppo era uno solo.
+  const dove=tutte.find(r=>msgDi(r).some(suo)),qui=gr?tutte.find(r=>gruppoDi(r)===gr):dove??(noti.length<2?noti[0]:noti.find(r=>r===mem('prima'))??noti[0]),g=qui&&genteDi(qui)[di];
   if(!g){attesa.push([ev,via]);return}
-  if(x.kind===15){const y=msg.find(q=>q.id===x.content&&q.con===x.pubkey&&!q.da);if(y&&!y.letto){y.letto=Date.now();if(!salva()){delete y.letto;stato();return}nota(`CONSEGNATO a ${g.n} · ${durata(Math.round((y.letto-y.o)/1000))} dopo l’invio`);disegna()}visto(ev.id);return}
-  if(x.kind!==14)return visto(ev.id);
-  const gia=msg.find(q=>q.id===x.id);if(gia){visto(ev.id);if(gia.da){gia.ric={};buste.delete('r'+gia.id);salva();spedisciTutto()}return} // rispedito: la conferma si era persa
-  const ms=+x.tags.find(t=>t[0]==='ms')?.[1],o=ms>0&&ms<9e12?ms:x.created_at*1000;msg.push({id:x.id,con:x.pubkey,t:x.content.slice(0,2000),o,r:Date.now(),...(gr?{g:gr}:{}),da:1,via,ric:{},...(!gr&&altrui[x.pubkey]?{amb:1}:{})});if(!salva()){msg.pop();nota('memoria piena: messaggio non salvato, resta sul relay');return}
-  visto(ev.id);mem(K('tolti'),(mem(K('tolti'))||[]).filter(k=>k!==x.pubkey)); // prima salvato, poi segnato come visto, poi confermato
-  suono('arrivo');
-  nota(`MESSAGGIO RICEVUTO da ${g.n} via ${via} · ${sec(performance.now())} dopo l’apertura · ${durata(Math.max(0,Math.round((Date.now()-o)/1000)))} dopo l’invio`);disegna();
-  spedisciTutto()}
-const attesa=[],altrui=mem('altra')&&mem('altra')!==rete&&mem(KR('gente',mem('altra')))||{};
+  let l=msgDi(qui),q=l.find(q=>q.id===x.id);
+  if(q){if(q.da){if(gr)delete q.amb;q.ric={};buste.delete('r'+q.id);if(!scrivi(qui,l))return}visto(ev.id);if(qui===rete){disegna();spedisciTutto()}return} // rispedito: la conferma si era persa
+  const ms=+x.tags.find(t=>t[0]==='ms')?.[1],o=ms>0&&ms<9e12?ms:x.created_at*1000,era=dove&&msgDi(dove).find(suo);
+  q={id:x.id,con:di,t:x.content.slice(0,2000),o,r:era?.r||Date.now(),...(gr?{g:gr}:{}),da:1,via,ric:{},...(era?.v?{v:1}:{}),...(!gr&&noti.length>1?{amb:1}:{})};
+  if(!scrivi(qui,[...l,q])){if(qui===rete)msg=msg.filter(z=>z!==q);nota('memoria piena: messaggio non salvato, resta sul relay');stato();return}
+  if(era)scrivi(dove,msgDi(dove).filter(z=>!suo(z))); // una versione vecchia l'aveva messo nel gruppo sbagliato
+  // prima salvato, poi segnato come visto, poi confermato. La conferma di un altro gruppo parte quando lo si apre.
+  visto(ev.id);if(qui!==rete)mem(KR('visti',qui),[...(mem(KR('visti',qui))||[]),ev.id].slice(-1500));
+  mem(KR('tolti',qui),(mem(KR('tolti',qui))||[]).filter(k=>k!==di));if(!era)suono('arrivo');
+  nota(`MESSAGGIO RICEVUTO da ${g.n} via ${via} · ${qui===rete?'':'per un altro gruppo · '}${sec(performance.now())} dopo l’apertura · ${durata(Math.max(0,Math.round((Date.now()-o)/1000)))} dopo l’invio`);posta();disegna();
+  if(qui===rete)spedisciTutto()}
+const attesa=[];
 /* ---------- invio ---------- */
 // Sul relay una copia dura 7 giorni: finche' non risulta consegnata, chi scrive la rinnova alla prima apertura dopo 5.
 const RINNOVO=(+Q0.get('rinnovo')||5*GIORNO)*1000,copia=q=>Math.max(0,...Object.values(q.su));
@@ -207,15 +220,16 @@ setInterval(aggiorna,60000);
 /* ---------- ingresso ---------- */
 // Io Ti Vedo non manda avvisi. Chi aveva provato le versioni con il trillo viene ripulito qui.
 async function ripulisci(){try{for(const g of await navigator.serviceWorker?.getRegistrations()||[]){if(!g.scope.startsWith(new URL('.',location.href).href))continue;await(await g.pushManager?.getSubscription())?.unsubscribe();await g.unregister();nota('avvisi rimossi')}}catch(e){nota('pulizia avvisi: '+errore(e))}
-  if(io?.push){delete io.push;mem('io',io);RELAY.forEach(x=>mem(K('scheda_'+x[0]),null))}for(const g of Object.values(gente)){delete g.e;delete g.p;delete g.a}salva()}
+  if(io?.push){delete io.push;mem('io',io);RELAY.forEach(x=>mem(K('scheda_'+x[0]),null))}for(const g of Object.values(gente)){delete g.e;delete g.p;delete g.a}if(salva()&&!mem(K('schema')))mem(K('schema'),2)}
 let luce;const accendi=async()=>{try{luce=await navigator.wakeLock?.request('screen')}catch{}};
 function parti(){$('#ingresso').hidden=true;$('#dentro').hidden=false;$('#nome').textContent='Tu: '+io.n;$('#numero').textContent=numero(io.k);disegna();di('Avvio…');accendi();canali.forEach(c=>c.vivi());prima();striscia();aggiorna();navigator.storage?.persist?.().catch(()=>{})}
 $('#entra').onsubmit=e=>{e.preventDefault();const n=$('#mioNome').value.trim();if(!n)return;$('#entra button').disabled=true;const s=generateSecretKey();io={n:n.slice(0,30),s:hex(s),k:getPublicKey(s),c:hex(crypto.getRandomValues(new Uint8Array(16)))};mem('io',io);nota('entrato come '+io.n);parti()};
 document.addEventListener('visibilitychange',()=>{if(altra)return;nota(document.hidden?'pagina nascosta':'pagina visibile');if(document.hidden)batti(true);else{aggiorna();batti();canali.forEach(c=>c.polso());if(!canali.some(c=>c.pronto))canali.forEach(c=>c.sveglia?.());disegna();accendi()}});
 if(history.state||location.search)history.replaceState(null,'',location.pathname);disegnaReg();
-const vai=x=>{mem('altra',mem('rete'));mem('rete',x);mem('posta',null);location.replace(location.pathname)};
-if(mem('altra')&&mem('altra')!==rete){$('#cambiaRete').hidden=false;$('#cambiaRete').onclick=()=>vai(mem('altra'))}
-function posta(){const c=mem('posta')&&!$('#cambiaRete').hidden;$('#apriDiario').textContent=c?'Rete (1)':'Rete';$('#cambiaRete').textContent=c?'C’è posta nell’altro gruppo: vai':'Torna all’altro gruppo'}posta();
+const vai=x=>{mem('reti',[...new Set([...reti(),x])]);mem('altra',rete);mem('rete',x);location.replace(location.pathname)};
+// Il numero sul tasto conta i messaggi non letti che stanno davvero negli altri gruppi.
+function posta(){const altre=reti().filter(r=>r!==rete),con=altre.map(r=>[r,msgDi(r).filter(q=>q.da&&!q.v).length]),n=con.reduce((a,c)=>a+c[1],0),va=con.find(c=>c[1])?.[0]||altre.find(r=>r===mem('altra'))||altre[0],b=$('#cambiaRete');
+  b.hidden=!va;b.onclick=()=>vai(va);b.textContent=n?'C’è posta nell’altro gruppo: vai':'Torna all’altro gruppo';$('#apriDiario').textContent=n?`Rete (${n})`:'Rete'}posta();
 (async()=>{if(altra){$('#ingresso').hidden=true;$('#sceltaRete').hidden=false;$('#restaQui').onclick=()=>location.replace(location.pathname);$('#passaLa').onclick=()=>vai(altra);return}if(!rete){$('#ingresso').hidden=true;$('#noRete').hidden=false;return}
   // Funziona la finestra che si sta guardando: tornando davanti riprende il posto da sola. Una scheda nascosta non lo prende mai.
   if(document.hidden)await new Promise(r=>document.addEventListener('visibilitychange',function f(){if(!document.hidden){document.removeEventListener('visibilitychange',f);r()}}));
