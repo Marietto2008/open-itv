@@ -3,7 +3,7 @@ import * as nip44 from 'nostr-tools/nip44';
 import {sha256} from '@noble/hashes/sha2.js';
 const $=s=>document.querySelector(s),dorme=ms=>new Promise(r=>setTimeout(r,ms)),T=x=>new TextEncoder().encode(x);
 const RELAY=[['oxtr','ws://oxtrdevav64z64yb7x6rjg4ntzqjhedm5b5zjqulugknhzr46ny2qbad.onion'],['gnostr2','ws://gnostr2jnapk72mnagq3cuykfon73temzp77hcbncn4silgt77boruid.onion']];
-const Q0=new URLSearchParams(location.search),VERSIONE='027',KIND=4243,VIVO=24243,GIORNO=86400;
+const Q0=new URLSearchParams(location.search),VERSIONE='028',KIND=4243,VIVO=24243,GIORNO=86400;
 const hex=b=>[...b].map(x=>x.toString(16).padStart(2,'0')).join(''),daHex=h=>Uint8Array.from(h.match(/../g),x=>parseInt(x,16)),H=x=>/^[0-9a-f]{64}$/.test(x);
 let fermo=false; // un'altra finestra ha preso il posto di questa: non scrivere piu' niente
 const mem=(k,v)=>{if(v===undefined){try{return JSON.parse(localStorage['oicq15_'+k]??'null')}catch{return null}}if(fermo)return;localStorage['oicq15_'+k]=JSON.stringify(v)};
@@ -22,9 +22,16 @@ const salva=()=>{mem('gente',gente);mem('msg',msg.slice(-300))};
 const db=(modo,f)=>new Promise((ok,no)=>{const q=indexedDB.open('oicq13',1);q.onupgradeneeded=()=>q.result.createObjectStore('x');q.onerror=()=>no(q.error);q.onsuccess=()=>{const t=q.result.transaction('x',modo),r=f(t.objectStore('x'));t.oncomplete=()=>{q.result.close();ok(r.result)};t.onabort=()=>no(t.error)}});
 let fase='',inizio=0;const di=t=>{if(!fase)inizio=Date.now();fase=t;stato()};
 function stato(){const su=canali.filter(c=>c.pronto).length;$('#stato').textContent=su?`Sei collegato`:fase?fase+' '+durata(Math.round((Date.now()-inizio)/1000)):'';$('#stato').dataset.su=su?1:'';$('#umore').classList.toggle('cerca',!su)}
-setInterval(()=>stato(),1000);
+// Primo ingresso: circa un minuto di scarico che si perde se si esce. Va detto in grande.
+let uscito=false,inizioPrima=0,via=0;try{uscito=!!sessionStorage.getItem('oicq15_uscito');sessionStorage.removeItem('oicq15_uscito')}catch{}
+function prima(){const v=!!io&&!fermo&&!mem('collegato');$('#prima').hidden=!v;if(!v)return;inizioPrima||=Date.now();const s=Math.round((Date.now()-inizioPrima)/1000);
+  $('#primaTesto').textContent=uscito?'Sei uscito e il collegamento è ripartito da capo. Stavolta resta qui.':'Ti sto collegando per la prima volta. Non uscire da questa pagina e non spegnere lo schermo.';
+  $('#primaTempo').textContent=s<90?`Di solito basta un minuto · ${durata(s)}`:`Ci vuole un po’ di più, resta ancora qui · ${durata(s)}`;$('#primaBarra').style.width=Math.min(95,s/75*90)+'%'}
+// Android taglia il collegamento a chi esce, e l'ingresso interrotto puo' restare appeso per minuti: al ritorno si riparte puliti.
+document.addEventListener('visibilitychange',()=>{if(!io||fermo||mem('collegato'))return;if(document.hidden)via=Date.now();else if(via&&Date.now()-via>3000){nota('uscito durante il primo ingresso, ricomincio');try{sessionStorage.setItem('oicq15_uscito','1')}catch{}location.reload()}});
+setInterval(()=>{stato();prima()},1000);
 let tor_=null;
-const tor=()=>tor_??=(async()=>{const t=performance.now();di('Entro in Tor, la prima volta servono alcuni minuti…');const w=await import(new URL('tor/webtor_wasm.js',location.href).href);await w.default();
+const tor=()=>tor_??=(async()=>{const t=performance.now();di('Entro in Tor…');const w=await import(new URL('tor/webtor_wasm.js',location.href).href);await w.default();
   let seme;try{seme=await db('readonly',s=>s.get('seme'));const d=seme&&w.describeDirectory(seme);if(d&&(Date.now()>+new Date(d.validUntil)||d.timePeriodAt(Date.now())!==d.timePeriod))seme=undefined}catch{seme=undefined}
   let mb=0;const c=await w.WebtorClient.create({directorySeed:seme,connectionTimeoutMs:600000,onLog:(m,l)=>{if((l==='warn'||l==='error')&&!/HSDir/.test(m))nota('Tor '+l+': '+String(m).slice(0,140))},onDirectoryChange:x=>{mb=x.length/1e6;db('readwrite',s=>s.put(x,'seme')).catch(()=>{})}});
   nota(`entrato in Tor in ${sec(performance.now()-t)} · ${mb?`elenco scaricato, ${mb.toFixed(1)} MB`:'elenco già in memoria'}`);di('Cerco i relay…');return c})().catch(e=>{tor_=null;throw e});
@@ -43,7 +50,7 @@ class Canale{ // un collegamento stabile per relay: riceve in tempo reale e conf
         else if(j[0]==='CLOSED'&&j[1]==='p')nota(`relay ${this.n}: presenza rifiutata, ${j[2]}`);
         else if(j[0]==='NOTICE')nota(`relay ${this.n} avverte: ${String(j[1]).slice(0,120)}`);
         else if(j[0]==='CLOSED')throw Error('lettura rifiutata: '+j[2]);
-        else if(j[0]==='EOSE'&&j[1]==='q'){att=4000;guasti=0;perche='';this.pronto=true;this.mai=false;nota(`relay ${this.n}: collegato in ${sec(performance.now()-t)}`);stato();disegna();batti();spedisciTutto()}}}
+        else if(j[0]==='EOSE'&&j[1]==='q'){att=4000;guasti=0;perche='';this.pronto=true;this.mai=false;if(!mem('collegato')){mem('collegato',1);striscia();prima()}nota(`relay ${this.n}: collegato in ${sec(performance.now()-t)}`);stato();disegna();batti();spedisciTutto()}}}
     catch(e){nota(`relay ${this.n}: ${this.pronto?'':'ERRORE '}${/HTTP 404/.test(errore(e))?'non pubblicato nella rete Tor, spento o irraggiungibile':errore(e)}`);if(!canali.some(c=>c!==this&&c.pronto)){if(!/HTTP 404/.test(errore(e))||!perche)perche=breve(errore(e));fase='';di(`Non collegato (${perche}), riprovo…`);if(!this.pronto&&tor_&&!/HTTP 404/.test(errore(e))&&++guasti>=3)rifaiTor()}}
     this.pronto=false;for(const f of this.ok.values())f([false,'collegamento perso']);this.ok.clear();this.w?.close?.().catch(()=>{});stato();await Promise.race([dorme(att),new Promise(r=>this.sveglia=r)])}}
   async manda(ev){if(!this.pronto)return[false,'non collegato'];const p=new Promise(r=>{this.ok.set(ev.id,r);setTimeout(()=>r([false,'nessuna conferma']),60000)});try{await this.w.send(JSON.stringify(['EVENT',ev]))}catch(e){return[false,errore(e)]}return p}}
@@ -116,7 +123,7 @@ function disegna(){if(fermo||!io)return;const stat=k=>inLinea(k)?vivi[k].s:'via'
   const firma=JSON.stringify([l.map(g=>[g.k,g.n,stat(g.k),nuovi(g.k),omonimo(g)]),aperto,umore]);if(firma===ultima)return;ultima=firma;
   const riga=g=>{const u=stat(g.k),n=nuovi(g.k),b=nodo('button','','riga'+(u==='via'?' via':'')+(n?' nuovo':'')+(g.k===aperto?' qui':''));const no=nodo('span',g.n,'no');if(omonimo(g))no.append(nodo('small',numero(g.k)));b.append(lampada(u),no);if(u==='assente'||u==='occupato')b.append(nodo('small',UMORI[u]));if(n)b.append(busta_());b.onclick=()=>{history[history.state?.chat?'replaceState':'pushState']({chat:1},'');aperto=g.k;disegna();if(matchMedia('(min-width:720px)').matches)$('#testo').focus()};return b};
   const su=l.filter(g=>stat(g.k)!=='via'),giu=l.filter(g=>stat(g.k)==='via');
-  $('#gente').replaceChildren(...(su.length?[nodo('p',`In linea (${su.length})`,'gr'),...su.map(riga)]:[]),...(giu.length?[nodo('p',`Non in linea (${giu.length})`,'gr'),...giu.map(riga)]:[]));$('#vuoto').hidden=l.length>0;
+  $('#gente').replaceChildren(...(su.length?[nodo('p',`In linea (${su.length})`,'gr'),...su.map(riga)]:[]),...(giu.length?[nodo('p',`Non in linea (${giu.length})`,'gr'),...giu.map(riga)]:[]));$('#vuoto').hidden=l.length>0||!mem('collegato');
   $('#umore').replaceChildren(lampada(umore),nodo('span',UMORI[umore]))}
 $('#umore').onclick=()=>{const m=$('#menu');m.hidden=!m.hidden;$('#umore').setAttribute('aria-expanded',!m.hidden)};
 $('#menu').replaceChildren(...Object.entries(UMORI).map(([u,t])=>{const b=nodo('button','');b.append(lampada(u),nodo('span',t));b.onclick=()=>{umore=u;mem('umore',u);$('#menu').hidden=true;$('#umore').setAttribute('aria-expanded','false');batti(u==='invisibile');disegna()};return b}));
@@ -151,7 +158,8 @@ const chiediIcona=async()=>{const i=invito;if(!i)return;invito=null;try{await i.
 // Installata ma ancora nella scheda del browser: un tocco passa alla finestra dell'app.
 const installata=()=>!!mem('installata')||R.some(x=>x[1]==='icona installata');
 function apriApp(){nota('passo alla finestra di Io Ti Vedo');location.href='intent://'+location.host+location.pathname+'#Intent;scheme=https;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end'}
-function striscia(){if(installata()&&!comeApp()&&io){$('#icona').hidden=false;$('#mettiIcona').hidden=false;$('#mettiIcona').textContent='Apri';$('#iconaTesto').textContent='È già fra le tue app';return}$('#mettiIcona').textContent='Installa';const f=/Firefox\//.test(navigator.userAgent)&&/Android/.test(navigator.userAgent),no=comeApp()||mem('niente')||!io;$('#icona').hidden=no||!(invito||f);$('#mettiIcona').hidden=!invito;$('#iconaTesto').textContent=invito?'Tienila tra le tue app':'Per avere l’icona: menu ⋮ di Firefox, poi Installa'}
+function striscia(){if(!mem('collegato')){$('#icona').hidden=true;return} // prima il collegamento: uscire dalla pagina adesso lo farebbe ripartire da zero
+  if(installata()&&!comeApp()&&io){$('#icona').hidden=false;$('#mettiIcona').hidden=false;$('#mettiIcona').textContent='Apri';$('#iconaTesto').textContent='È già fra le tue app';return}$('#mettiIcona').textContent='Installa';const f=/Firefox\//.test(navigator.userAgent)&&/Android/.test(navigator.userAgent),no=comeApp()||mem('niente')||!io;$('#icona').hidden=no||!(invito||f);$('#mettiIcona').hidden=!invito;$('#iconaTesto').textContent=invito?'Tienila tra le tue app':'Per avere l’icona: menu ⋮ di Firefox, poi Installa'}
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();invito=e;if(mem('installata')){mem('installata',null);R=R.filter(x=>x[1]!=='icona installata');mem('reg',R)}striscia()});addEventListener('appinstalled',()=>{nota('icona installata');mem('installata',1);striscia()});
 $('#mettiIcona').onclick=()=>installata()?apriApp():chiediIcona();$('#nienteIcona').onclick=()=>{mem('niente',1);if(installata())$('#icona').hidden=true;else striscia()};
 $('#invita').onclick=async()=>{const url=location.origin+location.pathname+'#rete='+rete,b=$('#invita');try{if(navigator.share)await navigator.share({title:'Io Ti Vedo',text:'Scrivimi su Io Ti Vedo:',url});else{await navigator.clipboard.writeText(url);b.textContent='Link copiato';setTimeout(()=>b.textContent='Invita',2500)}}catch{}};
@@ -163,8 +171,8 @@ setInterval(aggiorna,60000);
 async function ripulisci(){try{for(const g of await navigator.serviceWorker?.getRegistrations()||[]){if(!g.scope.startsWith(new URL('.',location.href).href))continue;await(await g.pushManager?.getSubscription())?.unsubscribe();await g.unregister();nota('avvisi rimossi')}}catch(e){nota('pulizia avvisi: '+errore(e))}
   if(io?.push){delete io.push;mem('io',io);mem('scheda',null)}for(const g of Object.values(gente)){delete g.e;delete g.p;delete g.a}salva()}
 let luce;const accendi=async()=>{try{luce=await navigator.wakeLock?.request('screen')}catch{}};
-function parti(){$('#ingresso').hidden=true;$('#dentro').hidden=false;$('#nome').textContent='Tu: '+io.n;$('#numero').textContent=numero(io.k);disegna();di('Avvio…');accendi();canali.forEach(c=>c.vivi());striscia();aggiorna();navigator.storage?.persist?.().catch(()=>{})}
-$('#entra').onsubmit=e=>{e.preventDefault();const n=$('#mioNome').value.trim();if(!n)return;$('#entra button').disabled=true;const s=generateSecretKey();io={n:n.slice(0,30),s:hex(s),k:getPublicKey(s),c:hex(crypto.getRandomValues(new Uint8Array(16)))};mem('io',io);nota('entrato come '+io.n);chiediIcona();parti()};
+function parti(){$('#ingresso').hidden=true;$('#dentro').hidden=false;$('#nome').textContent='Tu: '+io.n;$('#numero').textContent=numero(io.k);disegna();di('Avvio…');accendi();canali.forEach(c=>c.vivi());prima();striscia();aggiorna();navigator.storage?.persist?.().catch(()=>{})}
+$('#entra').onsubmit=e=>{e.preventDefault();const n=$('#mioNome').value.trim();if(!n)return;$('#entra button').disabled=true;const s=generateSecretKey();io={n:n.slice(0,30),s:hex(s),k:getPublicKey(s),c:hex(crypto.getRandomValues(new Uint8Array(16)))};mem('io',io);nota('entrato come '+io.n);parti()};
 document.addEventListener('visibilitychange',()=>{nota(document.hidden?'pagina nascosta':'pagina visibile');if(document.hidden)batti(true);else{aggiorna();batti();if(!canali.some(c=>c.pronto))canali.forEach(c=>c.sveglia?.());disegna();accendi()}});
 if(history.state||location.search)history.replaceState(null,'',location.pathname);disegnaReg();
 (async()=>{if(!rete){$('#ingresso').hidden=true;$('#noRete').hidden=false;return}

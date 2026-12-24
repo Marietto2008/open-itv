@@ -14,6 +14,7 @@ input,textarea{font:23px/1.35 Tahoma,Verdana,sans-serif;color:var(--t);backgroun
 #stato{font-size:19px;padding:5px 6px 3px;color:var(--sc);flex:none;margin:0}
 #icona{display:flex;align-items:center;gap:6px;background:#f6e3ad;border:1px solid var(--om);padding:4px 4px 4px 9px;margin:2px 0;flex:none}#iconaTesto{flex:1}#mettiIcona{font-weight:700}
 #togli{color:var(--t);font-weight:400;font-size:18px;min-height:44px;margin-right:-5px}.riga .no small{display:block;line-height:1.1}
+#prima{background:#f6e3ad;padding:14px 12px;border-bottom:1px solid var(--om)}#prima p{margin:0}#primaTesto{font-size:26px;font-weight:700;line-height:1.25}#primaTempo{font-size:19px}#binario{height:22px;background:var(--ch);border:2px solid;border-color:var(--om) #fff #fff var(--om);margin:12px 0 8px}#primaBarra{height:100%;width:0;background:var(--b2)}
 #me{display:flex;align-items:baseline;gap:8px;padding:6px 7px 0;flex:none}#me b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#me small{font-size:18px;color:var(--sc)}
 .gr{background:var(--g);font-size:19px;font-weight:700;padding:4px 8px;margin:0;position:sticky;top:0;border-bottom:1px solid var(--om)}
 .riga{display:flex;align-items:center;gap:9px;width:100%;border:0;background:none;text-align:left;padding:6px 10px;min-height:64px;font-size:27px}.riga:hover,.riga.qui{background:var(--sel)}
@@ -40,7 +41,7 @@ svg{flex:none;display:block}.busta{animation:l 1s steps(2) infinite}@keyframes l
 <div id="dentro" hidden>
 <section class="fin" id="lista" aria-label="Contatti"><div class="tit"><svg class="rosa" width="34" height="34" viewBox="0 0 100 100" aria-hidden="true"><use href="#rosa"/></svg><span>Open-ITV</span><small>Io Ti Vedo</small></div><div id="me"><b id="nome"></b><small id="numero"></small></div><p id="stato" role="status"></p>
 <div id="icona" hidden><span id="iconaTesto"></span><button id="mettiIcona">Installa</button><button id="nienteIcona" aria-label="Nascondi">✕</button></div>
-<div class="inc"><div id="gente"></div><p id="vuoto">Chi entra nella rete compare qui da solo.</p></div>
+<div class="inc"><div id="prima" role="status" hidden><p id="primaTesto"></p><div id="binario"><div id="primaBarra"></div></div><p id="primaTempo"></p></div><div id="gente"></div><p id="vuoto">Chi entra nella rete compare qui da solo.</p></div>
 <div class="giu"><button id="umore" aria-haspopup="true" aria-expanded="false"></button><button id="invita">Invita</button><button id="apriDiario">Rete</button><div class="menu" id="menu" hidden></div></div></section>
 <section class="fin" id="chat" hidden><div class="tit"><button id="indietro" aria-label="Torna ai contatti">◄</button><span id="conChi"></span><small id="suoNumero"></small><button id="togli">Togli</button></div><div class="inc" id="msg" aria-live="polite"></div>
 <form id="modulo"><label for="testo" id="etichetta">Messaggio</label><textarea id="testo" rows="2" maxlength="2000"></textarea><button>Invia</button></form></section>
