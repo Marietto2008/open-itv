@@ -4,7 +4,7 @@ S="JSON.parse(localStorage.oicq15_%s||'null')"
 def su(p):p.wait_for_selector('#stato[data-su="1"]',timeout=30000)
 def cop():return [e for e in F.arch if e['kind']==30078]
 def rientra(c,num,pw):
-    p=c.new_page();p.goto(O2);p.click('#hoNumero');p.fill('#rNumero',num);p.fill('#rPw',pw);p.click('#rientra button');return p
+    p=c.new_page();p.goto(O2);p.click('#hoNumero');p.fill('#rNumero',num);p.fill('#rPw',pw);p.click('#rMostra');assert p.get_attribute('#rPw','type')=='text' and p.inner_text('#rMostra')=='Nascondi';p.screenshot(path=FO+'r.png');p.click('#rMostra');assert p.get_attribute('#rPw','type')=='password';p.click('#rientra button:text-is("Rientra")');return p
 with sync_playwright() as pw:
     br=pw.chromium.launch(executable_path='/opt/pw-browsers/chromium',args=['--no-sandbox']);ER=[]
     def ctx(w=390):c=br.new_context(viewport=dict(width=w,height=800));c.on('weberror',lambda e:ER.append(str(e.error)));return c
@@ -24,7 +24,7 @@ with sync_playwright() as pw:
     b.wait_for_selector('#altrove:not([hidden])',timeout=40000) ;print('vecchio posto:',b.inner_text('#altrove .co p').strip())
     c.fill('#testo','sono in chrome');c.click('#modulo button');a.wait_for_function("document.querySelector('#msg').textContent.includes('sono in chrome')",timeout=15000);print('A riceve; ziomario in linea:',a.inner_text('#conChi'));c.goto(O2);su(c);c.wait_for_timeout(3000)
     # torna nel vecchio posto
-    b.click('#tornaQui');b.wait_for_selector('.riga',timeout=30000);su(b);b.click('.riga');c.wait_for_selector('#altrove:not([hidden])',timeout=40000);b.wait_for_timeout(2500);print('torna qui, messaggi:',b.locator('#msg p span').all_text_contents());print('e l\'altro si ferma')
+    b.click('#tornaQui');b.wait_for_selector('.riga',timeout=30000);c.evaluate("document.querySelector('#umore').click()");c.locator('#menu button').nth(1).click(force=True);su(b);b.click('.riga');c.wait_for_selector('#altrove:not([hidden])',timeout=40000);b.wait_for_timeout(2500);print('torna qui, messaggi:',b.locator('#msg p span').all_text_contents());print('e l\'altro si ferma')
     b.goto(O2);su(b);b.wait_for_timeout(2500)
     # il relay perde tutto: l'amico la rimette, e il telefono di b non c'e' piu'
     b.goto('about:blank');prima=len(cop());F.arch[:]=[e for e in F.arch if e['kind']!=30078];print('relay svuotato, copie',len(cop()),'(erano',prima,')');a.evaluate("localStorage.removeItem('oicq15_copieT_gnostr2')");a.reload();su(a)
