@@ -6,7 +6,7 @@ import {sha256} from '@noble/hashes/sha2.js';
 import {scryptAsync} from '@noble/hashes/scrypt.js';
 const $=s=>document.querySelector(s),dorme=ms=>new Promise(r=>setTimeout(r,ms)),T=x=>new TextEncoder().encode(x);
 const BASE=[['oxtr','ws://oxtrdevav64z64yb7x6rjg4ntzqjhedm5b5zjqulugknhzr46ny2qbad.onion'],['gnostr2','ws://gnostr2jnapk72mnagq3cuykfon73temzp77hcbncn4silgt77boruid.onion']];
-const Q0=new URLSearchParams(location.search),VERSIONE='046',KIND=4243,VIVO=24243,GIORNO=86400;
+const Q0=new URLSearchParams(location.search),VERSIONE='047',KIND=4243,VIVO=24243,GIORNO=86400;
 const hex=b=>[...b].map(x=>x.toString(16).padStart(2,'0')).join(''),daHex=h=>Uint8Array.from(h.match(/../g),x=>parseInt(x,16)),H=x=>/^[0-9a-f]{64}$/.test(x);
 let pieno=false; // il telefono non accetta piu' dati: si dice, e non si conferma niente che non sia stato salvato
 let fermo=false; // un'altra finestra ha preso il posto di questa: non scrivere piu' niente
@@ -84,7 +84,7 @@ class Canale{ // un collegamento stabile per relay: riceve in tempo reale e conf
         else if(j[0]==='NOTICE')nota(`relay ${this.n} avverte: ${String(j[1]).slice(0,120)}`);
         else if(j[0]==='CLOSED'&&j[1]!=='q')nota(`relay ${this.n}: lettura ${j[1]} rifiutata, ${j[2]}`);
         else if(j[0]==='CLOSED')throw Error('lettura rifiutata: '+j[2]);
-        else if(j[0]==='EOSE'&&j[1]==='q'){att=4000;guasti=0;perche='';this.pronto=true;this.mai=false;if(!mem('collegato')){mem('collegato',1);striscia();prima()}nota(`relay ${this.n}: collegato in ${sec(performance.now()-t)}`);mem('relayOk',{...(mem('relayOk')||{}),[this.n]:Date.now()});if(io?.cassa&&!mem('copiaI'))fotografa(true);stato();disegna();batti();this.svuota();this.altre('q');this.conta=null;this.copie()}
+        else if(j[0]==='EOSE'&&j[1]==='q'){att=4000;guasti=0;perche='';this.pronto=true;this.mai=false;if(!mem('collegato')){mem('collegato',1);striscia();prima()}reggi();nota(`relay ${this.n}: collegato in ${sec(performance.now()-t)}`);mem('relayOk',{...(mem('relayOk')||{}),[this.n]:Date.now()});if(io?.cassa&&!mem('copiaI'))fotografa(true);stato();disegna();batti();this.svuota();this.altre('q');this.conta=null;this.copie()}
         else if(j[0]==='EOSE'){if(j[1]==='p'){chiediBattito=1;batti()}if(j[1]==='c')this.copieFine();else this.altre(j[1])}}}
     catch(e){nota(`relay ${this.n}: ${this.pronto?'':'ERRORE '}${/HTTP 404/.test(errore(e))?'non pubblicato nella rete Tor, spento o irraggiungibile':errore(e)}`);if(!canali.some(c=>c!==this&&c.pronto)){if(!/HTTP 404/.test(errore(e))||!perche)perche=breve(errore(e));fase='';di(`Non collegato (${perche}), riprovo…`);if(!this.pronto&&tor_&&!/HTTP 404/.test(errore(e))&&++guasti>=3)rifaiTor()}}
     this.pronto=false;for(const f of this.ok.values())f([false,'collegamento perso']);this.ok.clear();this.w?.close?.().catch(()=>{});stato();await Promise.race([dorme(att),new Promise(r=>this.sveglia=r)])}}
@@ -101,8 +101,8 @@ class Canale{ // un collegamento stabile per relay: riceve in tempo reale e conf
   altre(id){const g=this.pagine[id];if(!g)return;const base=id[0],vecchia=base+'_';if(id===vecchia)this.w.send(JSON.stringify(['CLOSE',id])).catch(()=>{});delete this.pagine[id];
     if(!g.nuovi||g.giro>40)return;this.chiedi(vecchia,{...g.f,until:g.old}).catch(()=>{});this.pagine[vecchia].giro=g.giro+1}
   // Dopo il letargo un collegamento puo' sembrare vivo e non portare piu' niente: gli si fa una domanda, e se tace lo si rifa'.
-  polso(){if(!this.pronto||this.sonda||Date.now()-this.sentito<20000)return;const t=Date.now();this.w.send(JSON.stringify(['REQ','b',{ids:['0'.repeat(64)],limit:1}])).catch(e=>this.rompi(e));
-    this.sonda=setTimeout(()=>{this.sonda=0;if(this.sentito>=t||!this.pronto)return;if(Date.now()-t>40000)return this.polso();guasti=2;this.rompi(Error('collegamento muto, lo rifaccio'))},25000)}
+  polso(svelto){if(!this.pronto||this.sonda||!svelto&&Date.now()-this.sentito<20000)return;const t=Date.now();this.w.send(JSON.stringify(['REQ','b',{ids:['0'.repeat(64)],limit:1}])).catch(e=>this.rompi(e));
+    this.sonda=setTimeout(()=>{this.sonda=0;if(this.sentito>=t||!this.pronto)return;if(Date.now()-t>40000)return this.polso();guasti=2;this.rompi(Error('collegamento muto, lo rifaccio'))},svelto?10000:25000)}
   manda(ev){if(!this.pronto)return Promise.resolve([false,'non collegato']);return new Promise(ok=>{const fine=x=>{clearTimeout(t);if(this.ok.get(ev.id)===fine)this.ok.delete(ev.id);ok(x)},t=setTimeout(()=>fine([false,'nessuna conferma']),60000);this.ok.set(ev.id,fine);
     Promise.resolve(this.w.send(JSON.stringify(['EVENT',ev]))).catch(e=>fine([false,errore(e)]))})}
   // Ogni relay ha la sua coda: uno lento o arrivato tardi non ferma gli altri e riceve anche cio' che si era perso.
@@ -241,18 +241,38 @@ $('#labX').onclick=()=>{if(prova&&!prova.fine)return;if(history.state?.chat)hist
 const vivi={},UMORI={si:'In linea',assente:'Assente',occupato:'Occupato',invisibile:'Invisibile'},inLinea=k=>Date.now()-(vivi[k]?.t||0)<150000;let umore=mem('umore')||'si';if(!UMORI[umore])umore='si';
 let ultimo=0,chiediBattito=0;function batti(via){if(fermo||!io?.pr||umore==='invisibile'&&!via)return;if(!via&&Date.now()-ultimo<1500){clearTimeout(batti.t);batti.t=setTimeout(batti,1600);return}ultimo=Date.now();
   const ev=finalizeEvent({kind:VIVO,created_at:Math.floor(Date.now()/1000),tags:[['t',segno(io.pr)]],content:nip44.encrypt(JSON.stringify({s:via===true?'via':umore,...(chiediBattito&&via!==true?{r:1}:{})}),daHex(io.pr))},daHex(io.s));if(via!==true)chiediBattito=0;for(const c of canali)if(c.pronto)c.manda(ev)}
-setInterval(()=>{if(!io||fermo)return;if(!document.hidden){batti();canali.forEach(c=>{c.polso();c.copie();c.svuota()})}disegna()},60000);
+setInterval(()=>{if(!io||fermo)return;if(!document.hidden||tenuto()){batti();canali.forEach(c=>{c.polso();c.copie();c.svuota()})}disegna()},60000);
 /* ---------- suoni ----------
    Originali, generati qui. Solo a pagina aperta e visibile; con lo stato Occupato si tace. */
 let ac=null;addEventListener('pointerdown',()=>{try{ac??=new AudioContext();if(ac.state==='suspended')ac.resume()}catch{}});
 function colpo(q,f,f2,d,v,tipo='triangle'){const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+q;o.type=tipo;o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(f2,t+d);g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(v,t+.008);g.gain.exponentialRampToValueAtTime(.0001,t+d);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+d+.02)}
 const SUONI={arrivo(){for(const q of[0,.13,.34])colpo(q,q===.34?330:240,q===.34?210:130,.11,.5)},entra(){colpo(0,392,400,.16,.16,'sine');colpo(.12,587,600,.28,.18,'sine')},invio(){colpo(0,900,1500,.05,.1,'square')},squillo(){for(const q of[0,.18,.36,.54,.9,1.08,1.26,1.44])colpo(q,q%.36<.1?880:660,q%.36<.1?860:640,.16,.35)},attesa(){colpo(0,425,425,.9,.1,'sine')}};
 function suono(n){if(document.hidden||umore==='occupato')return;document.documentElement.dataset.suono=n;if(ac?.state==='running')SUONI[n]()}
+/* ---------- in linea anche con la pagina ridotta ----------
+   Android congela Chrome pochi secondi dopo che sparisce e gli chiude i collegamenti, a meno che stia riproducendo qualcosa.
+   Percio' la pagina tiene in funzione un suono che non si sente: 30 Hz a un trecentesimo del volume. Il silenzio vero non conta, Chrome lo riconosce.
+   Nella tendina delle notifiche compare «Io Ti Vedo»: da li' si puo' mettere in pausa, cioe' andare via. */
+let filo=null,inPausa=false;const sfondo=()=>mem('sfondo')!==0,tenuto=()=>!!filo&&!filo.paused&&!fermo;
+function onda(){const hz=8000,n=hz*30,b=new DataView(new ArrayBuffer(44+n*2)),t=(i,x)=>[...x].forEach((c,k)=>b.setUint8(i+k,c.charCodeAt(0)));t(0,'RIFF');b.setUint32(4,36+n*2,true);t(8,'WAVEfmt ');b.setUint32(16,16,true);b.setUint16(20,1,true);b.setUint16(22,1,true);b.setUint32(24,hz,true);b.setUint32(28,hz*2,true);b.setUint16(32,2,true);b.setUint16(34,16,true);t(36,'data');b.setUint32(40,n*2,true);
+  for(let i=0;i<n;i++)b.setInt16(44+i*2,Math.round(Math.sin(2*Math.PI*30*i/hz)*110),true);return URL.createObjectURL(new Blob([b],{type:'audio/wav'}))}
+let provaFilo=false;async function reggi(){if(!io||fermo||!sfondo()||inPausa||tenuto()||provaFilo||document.hidden||!mem('collegato'))return;provaFilo=true;try{if(!filo){filo=new Audio(onda());filo.loop=true;
+      filo.addEventListener('pause',()=>{if(fermo||inPausa||!sfondo())return;nota('sottofondo interrotto da un’altra app');if(document.hidden)batti(true)});filo.addEventListener('playing',()=>{nota('sottofondo attivo');batti();cartello();vistaSfondo()});
+      const m=navigator.mediaSession;if(m){const su=(a,f)=>{try{m.setActionHandler(a,f)}catch{}},basta=()=>{inPausa=true;filo.pause();nota('sottofondo messo in pausa');if(document.hidden)batti(true);cartello();vistaSfondo()};su('pause',basta);su('stop',basta);su('play',()=>{inPausa=false;filo.play().catch(()=>{});batti()})}}
+    await filo.play()}catch(e){if(e.name!=='NotAllowedError')nota('sottofondo: '+errore(e))}finally{provaFilo=false;vistaSfondo()}}
+// Il cartello nella tendina dice in silenzio che cosa succede.
+let scritto='';function cartello(){if(!filo||!navigator.mediaSession||!globalThis.MediaMetadata)return;const n=msg.filter(q=>q.da&&!q.v&&gente[q.con]).length,p=chiamata,t=p&&!p.fine&&p.fase==='squilla'?p.g.n+' ti sta chiamando':n?(n===1?'1 messaggio nuovo':n+' messaggi nuovi'):tenuto()?'Sei in linea':'In pausa';if(t===scritto)return;scritto=t;
+  navigator.mediaSession.metadata=new MediaMetadata({title:t,artist:'Io Ti Vedo',artwork:[{src:new URL('icone/512.png',location.href).href,sizes:'512x512',type:'image/png'}]})}
+function vistaSfondo(){$('#sfondo').textContent='Resta in linea con la pagina ridotta: '+(sfondo()?'sì':'no');$('#sfondo').setAttribute('aria-pressed',sfondo())}
+$('#sfondo').onclick=()=>{const v=!sfondo();mem('sfondo',v?1:0);inPausa=false;if(v)reggi();else filo?.pause();vistaSfondo()};vistaSfondo();
+addEventListener('pointerup',()=>{if(!tenuto()){inPausa=false;reggi()}},true);
+document.addEventListener('freeze',()=>{batti(true);nota('Android congela la pagina')});
+// Se l'orologio fa un salto, il telefono ha dormito: i collegamenti possono sembrare vivi ed essere morti. Si prova subito, senza aspettare.
+let tic=Date.now();setInterval(()=>{const salto=Date.now()-tic;tic=Date.now();if(salto<20000||!io||fermo)return;nota(`il telefono ha dormito ${Math.round(salto/1000)} s, ricontrollo la rete`);batti();canali.forEach(c=>c.pronto?c.polso(true):c.sveglia?.())},5000);
 /* ---------- chiamate ----------
    Chi riceve lo squillo prepara subito un indirizzo .onion usa e getta, ma lo manda solo se risponde. Tutto passa da Tor: non c'e' ripiego sulla rete diretta. */
 const cT=t=>{$('#callTesto').textContent=t;$('#callTesto').hidden=!t},mmss=x=>Math.floor(x/60)+':'+String(x%60).padStart(2,'0');
 const ERR={NotAllowedError:'Il microfono è bloccato. Tocca il lucchetto accanto all’indirizzo, o le impostazioni dell’app, e consenti il microfono.',NotFoundError:'Non trovo un microfono.',NotReadableError:'Il microfono è occupato da un’altra app.'};
-function vistaCall(){const p=chiamata,f=p?.fase,vivo=p&&!p.fine;$('#call').hidden=!p;if(!p)return;$('#callNome').textContent=p.g.n;
+function vistaCall(){cartello();const p=chiamata,f=p?.fase,vivo=p&&!p.fine;$('#call').hidden=!p;if(!p)return;$('#callNome').textContent=p.g.n;
   for(const[id,v]of[['callSi',vivo&&f==='squilla'],['callSiVideo',vivo&&f==='squilla'],['callNo',vivo&&f==='squilla'],['callMuto',vivo&&f==='parlo'],['callCam',vivo&&f==='parlo'],['callGira',vivo&&f==='parlo'&&!!p.cam],['callFine',vivo&&f!=='squilla'],['callRichiama',p.fine&&inLinea(p.g.k)],['callEsci',p.fine]])$('#'+id).hidden=!v;
   $('#callFine').textContent=f==='parlo'?'Chiudi':'Annulla';$('#callSi').textContent='Rispondi';$('#callSiVideo').textContent=p.video?'Solo voce':'Con video';$('#callIo').hidden=!vivo||!p.cam;$('#callLui').hidden=!vivo||!p.vedo;
   $('#callMuto').setAttribute('aria-pressed',!!p.muto);$('#callMuto').textContent=p.muto?'Microfono spento':'Microfono';$('#callCam').textContent=p.cam?'Spegni video':'Accendi video'}
@@ -318,7 +338,7 @@ function disegna(){if(fermo||!io)return;labVista();vistaScegli();const stat=k=>i
     const mm=msg.filter(q=>q.con===g.k).sort((a,b)=>quando(a)-quando(b)).map(y=>{if(y.da&&!y.v&&!document.hidden){y.v=1;c=1}const p=nodo('p','',y.da?'suo':'mio');p.append(nodo('b',(y.da?g.n:io.n)+' ('+ora(y.o)+')'),nodo('span',y.t),nodo('small',y.da?'arrivato '+ora(y.r):dice(y)));return p});
     box.replaceChildren(...mm);box.dataset.k=g.k;if(basso)box.scrollTop=1e9}
   if(c)salva();
-  const tot=l.reduce((n,g)=>n+nuovi(g.k),0);document.title=(tot?`(${tot}) `:'')+'Io Ti Vedo';
+  const tot=l.reduce((n,g)=>n+nuovi(g.k),0);cartello();document.title=(tot?`(${tot}) `:'')+'Io Ti Vedo';
   const firma=JSON.stringify([l.map(g=>[g.k,g.n,stat(g.k),nuovi(g.k),g.num,!g.pr]),aperto,umore,chiede,cerco,mem('collegato'),vecchi]);if(firma===ultima)return;ultima=firma;
   const riga=g=>{const u=stat(g.k),n=nuovi(g.k),b=nodo('button','','riga'+(u==='via'?' via':'')+(n?' nuovo':'')+(g.k===aperto?' qui':''));const no=nodo('span',g.n,'no');no.append(nodo('small',g.num||'…','uin'));b.append(lampada(u),no);if(u==='assente'||u==='occupato')b.append(nodo('small',UMORI[u]));if(!g.pr)no.append(nodo('small',g.nuovo?'deve ancora accettarti':'aspetto che risponda'));if(n)b.append(busta_());b.onclick=()=>{history[history.state?.chat?'replaceState':'pushState']({chat:1},'');aperto=g.k;disegna();if(matchMedia('(min-width:720px)').matches)$('#testo').focus()};return b};
   const tasto=(t,f)=>{const b=nodo('button',t);b.onclick=f;return b},blocco=(t,x,...bb)=>{const d=nodo('div','','avviso'),p=nodo('p',t);p.append(nodo('small',x));const z=nodo('div','','tasti');z.append(...bb);d.append(p,z);return d};
@@ -448,7 +468,7 @@ let passando=false;async function passaAChrome(){if(passando)return;passando=tru
     let motivo='',fatto_=false;for(const c of vie){let i=0;for(;i<n;i++){const[ok,m]=await c.manda(busta(tagPassa(K),JSON.stringify({i,n,d:t.slice(i*9000,i*9000+9000)}),daHex(K),generateSecretKey(),1800));if(!ok){motivo=c.n+' '+m;break}}if(i===n){fatto_=true;break}}
     if(!fatto_)throw Error(motivo);
     nota(`passaggio a Chrome: ${n} buste`);mem('passato',{K,t:Date.now()});ferma();mostraPassato();versoChrome(K)}catch(e){nota('passaggio a Chrome: '+errore(e));dico('Non ci sono riuscito: '+errore(e)+'.')}finally{passando=false;b.forEach(x=>x.disabled=false)}}
-function ferma(){if(inChiamata())fineCall(chiamata,'Aperto in un altro posto: qui la chiamata si chiude.');fermo=true;tor_?.then(c=>c.close()).catch(()=>{});for(const c of canali){c.pronto=false;c.sveglia?.()}}
+function ferma(){filo?.pause();if(inChiamata())fineCall(chiamata,'Aperto in un altro posto: qui la chiamata si chiude.');fermo=true;tor_?.then(c=>c.close()).catch(()=>{});for(const c of canali){c.pronto=false;c.sveglia?.()}}
 function mostraPassato(){for(const x of['#dentro','#ingresso','#rimettiBox','#diario','#lab','#nuovo'])$(x).hidden=true;const p=JSON.parse(localStorage.oicq15_passato||'null'),vivo=p&&Date.now()-p.t<1500000;$('#passato').hidden=false;$('#passatoTesto').textContent=vivo?'Se Chrome non si è aperto da solo, tocca il tasto. Lì aspetta «Sei collegato» e tocca «Installa»: l’icona è fatta.':'Io Ti Vedo ora sta in Chrome, con i tuoi amici e i tuoi messaggi.';$('#passaOra').onclick=()=>versoChrome(vivo?p.K:'')}
 $('#resta').onclick=()=>{delete localStorage.oicq15_passato;location.reload()};$('#vaiChrome').hidden=!volpe;$('#vaiChrome').onclick=()=>versoChrome('');
 // In Chrome: si leggono le buste e si riparte da quei dati.
@@ -489,7 +509,7 @@ async function ripulisci(){try{for(const g of await navigator.serviceWorker?.get
 let luce;const accendi=async()=>{try{luce=await navigator.wakeLock?.request('screen')}catch{}};
 function parti(){$('#ingresso').hidden=true;$('#dentro').hidden=false;mostraMe();prepara();disegna();di('Avvio…');accendi();canali.forEach(c=>c.vivi());prima();striscia();aggiorna();navigator.storage?.persist?.().catch(()=>{})}
 $('#entra').onsubmit=e=>{e.preventDefault();const n=$('#mioNome').value.trim();if(!n)return;$('#entra button').disabled=true;const s=generateSecretKey();io={n:n.slice(0,30),s:hex(s),k:getPublicKey(s),c:hex(crypto.getRandomValues(new Uint8Array(16)))};mem('io',io);nota('entrato come '+io.n);parti()};
-document.addEventListener('visibilitychange',()=>{nota(document.hidden?'pagina nascosta':'pagina visibile');if(document.hidden)batti(true);else{aggiorna();batti();canali.forEach(c=>c.polso());if(!canali.some(c=>c.pronto))canali.forEach(c=>c.sveglia?.());disegna();accendi()}});
+document.addEventListener('visibilitychange',()=>{nota(document.hidden?'pagina nascosta':'pagina visibile');if(document.hidden){if(!tenuto())batti(true)}else{reggi();aggiorna();batti();canali.forEach(c=>c.polso());if(!canali.some(c=>c.pronto))canali.forEach(c=>c.sveglia?.());disegna();accendi()}});
 if(history.state||location.search)history.replaceState(null,'',location.pathname);disegnaReg();
 (async()=>{
   // Funziona la finestra che si sta guardando: tornando davanti riprende il posto da sola. Una scheda nascosta non lo prende mai.
