@@ -4,7 +4,7 @@ import * as nip44 from 'nostr-tools/nip44';
 import {sha256} from '@noble/hashes/sha2.js';
 const $=s=>document.querySelector(s),dorme=ms=>new Promise(r=>setTimeout(r,ms)),T=x=>new TextEncoder().encode(x);
 const RELAY=[['oxtr','ws://oxtrdevav64z64yb7x6rjg4ntzqjhedm5b5zjqulugknhzr46ny2qbad.onion'],['gnostr2','ws://gnostr2jnapk72mnagq3cuykfon73temzp77hcbncn4silgt77boruid.onion']];
-const Q0=new URLSearchParams(location.search),VERSIONE='038',KIND=4243,VIVO=24243,GIORNO=86400;
+const Q0=new URLSearchParams(location.search),VERSIONE='039',KIND=4243,VIVO=24243,GIORNO=86400;
 const hex=b=>[...b].map(x=>x.toString(16).padStart(2,'0')).join(''),daHex=h=>Uint8Array.from(h.match(/../g),x=>parseInt(x,16)),H=x=>/^[0-9a-f]{64}$/.test(x);
 let pieno=false; // il telefono non accetta piu' dati: si dice, e non si conferma niente che non sia stato salvato
 let fermo=false; // un'altra finestra ha preso il posto di questa: non scrivere piu' niente
@@ -13,12 +13,17 @@ const errore=e=>String(e?.message||e).slice(0,200),sec=ms=>(ms/1000).toFixed(1).
 /* ---------- registro ---------- */
 let R=mem('reg')||[];const nota=t=>{R.push([Date.now(),t]);R=R.slice(-250);mem('reg',R);disegnaReg()};
 const disegnaReg=()=>{$('#registro').textContent=R.map(([d,t])=>new Date(d).toLocaleString('it-IT',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'})+'  '+t).join('\n')};
-$('#copia').onclick=async()=>{const t='Io Ti Vedo prova '+VERSIONE+' · '+(io?.n||'')+'\n'+navigator.userAgent+'\n'+$('#registro').textContent;try{await navigator.clipboard.writeText(t);$('#copia').textContent='Copiato'}catch{getSelection().selectAllChildren($('#registro'));$('#copia').textContent='Testo selezionato: copialo a mano'}};
+/* Firefox ingrandisce tutto secondo i caratteri di Android: o il testo, o l'intera pagina, che allora diventa piu' stretta. Si misura e si compensa.
+   Il resto lo sceglie la persona con A- e A+. */
+let scala=1,testoVero=1;function misuraTesto(){const d=document.createElement('div');d.style.cssText='position:absolute;visibility:hidden;font:100px/1 monospace;white-space:pre;-moz-text-size-adjust:none;text-size-adjust:none';d.textContent='0'.repeat(10);const c=document.createElement('canvas').getContext('2d');document.body.append(d);c.font='100px monospace';
+  testoVero=Math.max(.5,Math.min(4,d.getBoundingClientRect().width/c.measureText(d.textContent).width||1));d.remove();const largo=Math.min(1,Math.max(.6,innerWidth/(/Android.*Firefox\//.test(navigator.userAgent)?393:360))),mio=mem('caratteri')||1;scala=Math.max(.5,Math.min(1.5,largo/Math.max(1,testoVero)*mio));document.documentElement.style.setProperty('--z',scala.toFixed(3))}
+misuraTesto();addEventListener('resize',misuraTesto);const piu=x=>()=>{mem('caratteri',Math.round(Math.max(.6,Math.min(1.4,(mem('caratteri')||1)+x))*10)/10);misuraTesto()};$('#meno').onclick=piu(-.1);$('#piu').onclick=piu(.1);
+$('#copia').onclick=async()=>{const t='Io Ti Vedo prova '+VERSIONE+' · '+(io?.n||'')+'\n'+navigator.userAgent+'\nschermo '+innerWidth+'×'+innerHeight+' densità '+devicePixelRatio+' testo ×'+testoVero.toFixed(2)+' scala '+scala.toFixed(2)+(comeApp()?' · app':' · browser')+'\n'+Object.values(gente).map(g=>`${g.n} ${g.num||'?'}: ${g.pr?'accettato':'non ha risposto'}, ${inLinea(g.k)?'in linea':'non in linea'}${tolti().includes(g.k)?', tolto':''}`).concat(Object.values(chiede).map(g=>g.n+' '+(g.num||'?')+': aspetta che tu accetti')).join('\n')+'\n'+$('#registro').textContent;try{await navigator.clipboard.writeText(t);$('#copia').textContent='Copiato'}catch{getSelection().selectAllChildren($('#registro'));$('#copia').textContent='Testo selezionato: copialo a mano'}};
 /* ---------- identità e numero ----------
    Niente gruppi e niente parole segrete nel link: ognuno ha un numero, come in ICQ.
    Il numero si ricava dalla chiave con un calcolo lento, e dal numero si ricava, altrettanto lentamente, dove sta la scheda e come aprirla:
    chi non conosce il numero non trova la scheda, e fabbricare una chiave con il numero di un altro costa molto. */
-if(location.hash)history.replaceState(0,'',location.pathname+location.search);
+const PASSA=location.hash.match(/^#passa=([0-9a-f]{64})$/)?.[1];if(location.hash)history.replaceState(0,'',location.pathname+location.search);
 const lento=async(x,n)=>new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:T('io ti vedo'),iterations:1e6},await crypto.subtle.importKey('raw',T(x),'PBKDF2',false,['deriveBits']),n*8));
 const numeroDi=async k=>String(100000000+Number(BigInt('0x'+hex(await lento('numero '+k,8)))%900000000n)).replace(/(...)(...)(...)/,'$1-$2-$3');
 const indirizzo=async num=>{const b=await lento('scheda '+num,48);return{t:hex(b.slice(0,16)),q:hex(b.slice(16))}};
@@ -132,7 +137,8 @@ const cambiato=()=>{salva();canali.forEach(c=>c.segui());disegna();spedisciTutto
 function accogli(s,altro){gente[s.k]={...gente[s.k],k:s.k,n:s.n.trim().slice(0,30),c:s.c,...(s.pr?{pr:s.pr}:{}),...altro};torna(s.k);mem('no',(mem('no')||[]).filter(k=>k!==s.k));delete chiede[s.k]}
 function scheda(s,vuole,d){const g=gente[s.k];
   if(g&&!tolti().includes(s.k)){if(!(g.d>d)){const primo=!g.pr;accogli(s,{d});if(primo&&g.nuovo){nota(s.n+' ti ha accettato');suono('entra')}}if(vuole){gente[s.k].risp={};buste.delete('17'+s.k)}cambiato();batti();return}
-  if(!vuole||Object.keys(chiede).length>=50&&!chiede[s.k])return;chiede[s.k]={k:s.k,n:s.n.trim().slice(0,30),c:s.c,pr:s.pr,d};salva();suono('arrivo');nota(s.n+' vuole aggiungerti');disegna();
+  if(!vuole||Object.keys(chiede).length>=50&&!chiede[s.k])return;chiede[s.k]={k:s.k,n:s.n.trim().slice(0,30),c:s.c,pr:s.pr,d};salva();suono('arrivo');nota(s.n+' vuole aggiungerti');disegna();$('#gente').parentElement.scrollTop=0; // la richiesta sta in cima: deve vedersi
+  
   numeroDi(s.k).then(n=>{const r=chiede[s.k];if(!r||fermo)return;r.num=n;if(cerco[n]){delete cerco[n];accetta(s.k)}else{salva();disegna()}}).catch(e=>nota(errore(e)))}
 function accetta(k){const r=chiede[k];if(!r)return;accogli(r,{num:r.num,d:r.d,risp:{}});nota('accettato: '+r.n);cambiato();batti()}
 function rifiuta(k){mem('no',[...new Set([...(mem('no')||[]),k])].slice(-300));delete chiede[k];salva();disegna()}
@@ -155,10 +161,12 @@ const interno=y=>finalizeEvent({kind:14,created_at:Math.floor(y.o/1000),tags:[['
 const buste=new Map(),imbusta=(id,crea)=>{const b=buste.get(id);if(b&&Date.now()-b.created_at*1000<RINNOVO)return b;const ev=crea();buste.set(id,ev);return ev}; // su[n] e' la data della busta, non dell'accettazione: la scadenza corre da li'
 // Cio' che manca su un relay, riletto dalla memoria a ogni giro.
 const mia=(g,kind)=>finalizeEvent({kind,created_at:Math.floor(Date.now()/1000),tags:[['p',g.k]],content:JSON.stringify({n:io.n,k:io.k,c:io.c,pr:io.pr})},daHex(io.s));
+// Finche' un contatto non risponde lo si richiama a ogni apertura e poi ogni ora: la sua versione vecchia puo' aver letto la richiesta senza capirla.
+const APERTO=Date.now(),RICHIEDI=(+Q0.get('richiedi')||3600)*1000;
 function lavori(n){const l=[],k='numero_'+n,pubblica=()=>Math.abs(Date.now()-(mem(k)||0))>GIORNO*1000;if(!io.ind)return l;
   if(pubblica())l.push({id:'scheda',che:'numero',serve:pubblica,ev:()=>imbusta('scheda'+Math.floor(Date.now()/864e5),()=>busta(io.ind.t,JSON.stringify({n:io.n,k:io.k,c:io.c}),daHex(io.ind.q),daHex(io.s))),fatto(){mem(k,Date.now());nota('il tuo numero è pubblicato su '+n)}});
-  for(const{k}of Object.values(gente)){const G=()=>gente[k],vuole=()=>G()&&!G().pr&&!(Date.now()-(G().chi?.[n]||0)<RINNOVO),deve=()=>G()?.risp&&!G().risp[n];
-    if(vuole())l.push({id:'16'+k,che:'richiesta',serve:vuole,ev:()=>imbusta('16'+k,()=>perLui(G(),mia(G(),16))),fatto(ev){(G().chi??={})[n]=ev.created_at*1000;salva();nota('richiesta mandata a '+G().n)}});
+  for(const{k}of Object.values(gente)){const G=()=>gente[k],vuole=()=>G()&&!G().pr&&!(Date.now()-(G().chi?.[n]||0)<(APERTO-(G().chi?.[n]||0)>60000&&Date.now()-APERTO<600000?60000:RICHIEDI)),deve=()=>G()?.risp&&!G().risp[n];
+    if(vuole())l.push({id:'16'+k,che:'richiesta',serve:vuole,ev:()=>perLui(G(),mia(G(),16),GIORNO),fatto(ev){(G().chi??={})[n]=ev.created_at*1000;salva();nota('richiesta mandata a '+G().n)}});
     if(deve())l.push({id:'17'+k,che:'risposta',serve:deve,ev:()=>imbusta('17'+k,()=>perLui(G(),mia(G(),17))),fatto(){if(G().risp)G().risp[n]=Date.now();salva()}})}
   for(const y of msg){const g=gente[y.con];if(!g)continue;
     if(!y.da){const serve=()=>!y.letto&&!(Date.now()-(y.su[n]||0)<RINNOVO);if(serve())l.push({id:'m'+y.id,che:'messaggio',serve,ev:()=>imbusta(y.id,()=>perLui(g,interno(y))),fatto(ev){const prima=!fatto(y.su),rinnovo=y.su[n];y.su[n]=ev.created_at*1000;salva();nota(prima?`copia accettata da ${n} dopo ${sec(Date.now()-y.o)}`:rinnovo?'messaggio non ancora consegnato, copia rinnovata su '+n:'altra copia su '+n);disegna()}})}
@@ -231,13 +239,13 @@ const quando=q=>Math.min(q.o,q.r||q.o); // un telefono con l'orologio avanti non
 let ultima='';
 function disegna(){if(fermo||!io)return;labVista();const stat=k=>inLinea(k)?vivi[k].s:'via',tutti=Object.values(gente),tolti=mem('tolti')||[],stesso=n=>n.trim().toLowerCase(),omonimo=g=>stesso(g.n)===stesso(io.n)||tutti.some(x=>x.k!==g.k&&!tolti.includes(x.k)&&stesso(x.n)===stesso(g.n)),l=tutti.filter(g=>!tolti.includes(g.k)).sort((a,b)=>a.n.localeCompare(b.n)),nuovi=k=>msg.filter(q=>q.con===k&&q.da&&!q.v).length;
   cambiaChat();const g=gente[aperto];let c=0;$('#chat').hidden=!g;$('#dentro').classList.toggle('parla',!!g);
-  if(g){const box=$('#msg'),basso=box.scrollHeight-box.scrollTop-box.clientHeight<60||box.dataset.k!==g.k;$('#conChi').textContent=g.n+' · '+(g.nuovo&&!g.pr?'deve accettarti':UMORI[stat(g.k)]||'Non in linea');$('#suoNumero').textContent=g.num||'';$('#etichetta').textContent='Messaggio per '+g.n;
+  if(g){const box=$('#msg'),basso=box.scrollHeight-box.scrollTop-box.clientHeight<60||box.dataset.k!==g.k;$('#conChi').textContent=g.n+' · '+(!g.pr?(g.nuovo?'deve accettarti':'aspetto che risponda'):UMORI[stat(g.k)]||'Non in linea');$('#suoNumero').textContent=g.num||'';$('#etichetta').textContent='Messaggio per '+g.n;
     const mm=msg.filter(q=>q.con===g.k).sort((a,b)=>quando(a)-quando(b)).map(y=>{if(y.da&&!y.v&&!document.hidden){y.v=1;c=1}const p=nodo('p','',y.da?'suo':'mio');p.append(nodo('b',(y.da?g.n:io.n)+' ('+ora(y.o)+')'),nodo('span',y.t),nodo('small',y.da?'arrivato '+ora(y.r):dice(y)));return p});
     box.replaceChildren(...mm);box.dataset.k=g.k;if(basso)box.scrollTop=1e9}
   if(c)salva();
   const tot=l.reduce((n,g)=>n+nuovi(g.k),0);document.title=(tot?`(${tot}) `:'')+'Io Ti Vedo';
-  const firma=JSON.stringify([l.map(g=>[g.k,g.n,stat(g.k),nuovi(g.k),omonimo(g),g.num,g.nuovo&&!g.pr]),aperto,umore,chiede,cerco,mem('collegato')]);if(firma===ultima)return;ultima=firma;
-  const riga=g=>{const u=stat(g.k),n=nuovi(g.k),b=nodo('button','','riga'+(u==='via'?' via':'')+(n?' nuovo':'')+(g.k===aperto?' qui':''));const no=nodo('span',g.n,'no');if(omonimo(g))no.append(nodo('small',g.num||''));b.append(lampada(u),no);if(u==='assente'||u==='occupato')b.append(nodo('small',UMORI[u]));if(g.nuovo&&!g.pr)no.append(nodo('small','deve ancora accettarti'));if(n)b.append(busta_());b.onclick=()=>{history[history.state?.chat?'replaceState':'pushState']({chat:1},'');aperto=g.k;disegna();if(matchMedia('(min-width:720px)').matches)$('#testo').focus()};return b};
+  const firma=JSON.stringify([l.map(g=>[g.k,g.n,stat(g.k),nuovi(g.k),omonimo(g),g.num,!g.pr]),aperto,umore,chiede,cerco,mem('collegato')]);if(firma===ultima)return;ultima=firma;
+  const riga=g=>{const u=stat(g.k),n=nuovi(g.k),b=nodo('button','','riga'+(u==='via'?' via':'')+(n?' nuovo':'')+(g.k===aperto?' qui':''));const no=nodo('span',g.n,'no');if(omonimo(g))no.append(nodo('small',g.num||''));b.append(lampada(u),no);if(u==='assente'||u==='occupato')b.append(nodo('small',UMORI[u]));if(!g.pr)no.append(nodo('small',g.nuovo?'deve ancora accettarti':'aspetto che risponda'));if(n)b.append(busta_());b.onclick=()=>{history[history.state?.chat?'replaceState':'pushState']({chat:1},'');aperto=g.k;disegna();if(matchMedia('(min-width:720px)').matches)$('#testo').focus()};return b};
   const tasto=(t,f)=>{const b=nodo('button',t);b.onclick=f;return b},blocco=(t,x,...bb)=>{const d=nodo('div','','avviso'),p=nodo('p',t);p.append(nodo('small',x));const z=nodo('div','','tasti');z.append(...bb);d.append(p,z);return d};
   const chi=Object.values(chiede).map(q=>blocco(q.n+' vuole aggiungerti',q.num?'Numero '+q.num:'',tasto('Rifiuta',()=>rifiuta(q.k)),tasto('Accetta',()=>accetta(q.k)))),ric=Object.entries(cerco).map(([n,v])=>blocco(n,v.doppio?'Due persone diverse usano questo numero: non aggiungo nessuno. Senti il tuo amico a voce.':'Lo sto cercando. Appare qui appena apre Io Ti Vedo.',tasto('Lascia stare',()=>{delete cerco[n];delete prove[n];cambiato()})));
   const su=l.filter(g=>stat(g.k)!=='via'),giu=l.filter(g=>stat(g.k)==='via');
@@ -281,19 +289,44 @@ const comeApp=()=>matchMedia('(display-mode: standalone)').matches;let invito=nu
 const chiediIcona=async()=>{const i=invito;if(!i)return;invito=null;try{await i.prompt();const{outcome}=await i.userChoice;nota('icona: '+(outcome==='accepted'?'accettata':'rifiutata'))}catch(e){nota('icona: '+errore(e))}striscia()};
 // Installata ma ancora nella scheda del browser: un tocco passa alla finestra dell'app.
 const installata=()=>!!mem('installata')||R.some(x=>x[1]==='icona installata');
+const volpe=/Android/.test(navigator.userAgent)&&/Firefox\//.test(navigator.userAgent);
+/* ---------- da Firefox a Chrome ----------
+   I due browser non si vedono fra loro. I dati passano dal relay, cifrati con una chiave usata una volta sola e scaduti dopo mezz'ora; la chiave va a Chrome
+   nella parte dell'indirizzo dopo il cancelletto, che non arriva a nessun sito. Dopo il passaggio Firefox si ferma: la stessa persona non sta in due posti. */
+const PORTA=['io','gente','msg','tolti','no','chiede','cerco','bozze','umore','caratteri'],tagPassa=K=>hex(sha256(T('itv trasloco '+K))).slice(0,32);
+const versoChrome=K=>{location.href='intent://'+location.host+new URL('index.html',location.href).pathname+(K?'#passa='+K:'')+'#Intent;scheme=https;package=com.android.chrome;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end'};
+let passando=false;async function passaAChrome(){if(passando)return;passando=true;const b=[$('#mettiIcona'),$('#rimettiOra')],dico=t=>{$('#iconaTesto').textContent=t;$('#rimettiTesto').textContent=t};b.forEach(x=>x.disabled=true);
+  try{dico('Preparo il passaggio a Chrome…');const vie=canali.filter(c=>c.pronto);if(!vie.length)throw Error('aspetta «Sei collegato» e riprova');const K=hex(crypto.getRandomValues(new Uint8Array(32))),t=JSON.stringify(Object.fromEntries(PORTA.map(k=>[k,mem(k)]))),n=Math.ceil(t.length/9000);
+    let motivo='',fatto_=false;for(const c of vie){let i=0;for(;i<n;i++){const[ok,m]=await c.manda(busta(tagPassa(K),JSON.stringify({i,n,d:t.slice(i*9000,i*9000+9000)}),daHex(K),generateSecretKey(),1800));if(!ok){motivo=c.n+' '+m;break}}if(i===n){fatto_=true;break}}
+    if(!fatto_)throw Error(motivo);
+    nota(`passaggio a Chrome: ${n} buste`);mem('passato',{K,t:Date.now()});ferma();mostraPassato();versoChrome(K)}catch(e){nota('passaggio a Chrome: '+errore(e));dico('Non ci sono riuscito: '+errore(e)+'.')}finally{passando=false;b.forEach(x=>x.disabled=false)}}
+function ferma(){fermo=true;tor_?.then(c=>c.close()).catch(()=>{});for(const c of canali){c.pronto=false;c.sveglia?.()}}
+function mostraPassato(){for(const x of['#dentro','#ingresso','#rimettiBox','#diario','#lab','#nuovo'])$(x).hidden=true;const p=JSON.parse(localStorage.oicq15_passato||'null'),vivo=p&&Date.now()-p.t<1500000;$('#passato').hidden=false;$('#passatoTesto').textContent=vivo?'Se Chrome non si è aperto da solo, tocca il tasto. Lì aspetta «Sei collegato» e tocca «Installa»: l’icona è fatta.':'Io Ti Vedo ora sta in Chrome, con i tuoi amici e i tuoi messaggi.';$('#passaOra').onclick=()=>versoChrome(vivo?p.K:'')}
+$('#resta').onclick=()=>{delete localStorage.oicq15_passato;location.reload()};$('#vaiChrome').hidden=!volpe;$('#daFirefox').hidden=volpe||!/Android/.test(navigator.userAgent);$('#vaiChrome').onclick=()=>versoChrome('');
+// In Chrome: si leggono le buste e si riparte da quei dati.
+async function arrivo(K){const dico=t=>$('#arrivoTesto').textContent=t;$('#ingresso').hidden=true;$('#arrivo').hidden=false;accendi();const t0=Date.now(),pezzi={};let n=0;$('#arrivoNo').onclick=()=>location.replace(location.pathname);
+  const o=setInterval(()=>dico(`Porto qui nome, numero, amici e messaggi.\nResta su questa pagina: può volerci un minuto. ${Math.round((Date.now()-t0)/1000)} s`),1000);
+  try{for(;;){for(const[nome,u]of RELAY)try{const w=await(await tor()).connectWebSocket(u,{timeoutMs:60000});await w.send(JSON.stringify(['REQ','a',{kinds:[KIND],'#t':[tagPassa(K)],limit:200}]));
+          for(;;){const x=await entro(w.receive(),30000,'lettura');if(!x)break;if(x.type!=='text')continue;const j=JSON.parse(x.text);if(j[0]==='EVENT'&&verifyEvent(j[2])){try{const z=JSON.parse(nip44.decrypt(j[2].content,daHex(K)));n=z.n;pezzi[z.i]=z.d}catch{}}else if(j[0]==='EOSE'||j[0]==='CLOSED')break}w.close().catch(()=>{});if(n&&Object.keys(pezzi).length===n)break}catch(e){nota('arrivo da Firefox, '+nome+': '+errore(e))}
+      if(n&&Object.keys(pezzi).length===n)break;if(Date.now()-t0>300000)throw Error('non trovo i dati');await dorme(3000)}
+    clearInterval(o);const d=JSON.parse(Array.from({length:n},(_,i)=>pezzi[i]).join(''));if(!H(d.io?.s)||!H(d.io?.k))throw Error('dati non validi');
+    const prendi=()=>{const mie=PORTA.map(k=>[k,mem(k)]);if(io&&io.k!==d.io.k)localStorage.oicq15_prima=JSON.stringify(Object.fromEntries(mie));if(io&&io.k===d.io.k){d.gente={...gente,...d.gente};d.msg=[...msg.filter(q=>!d.msg.some(z=>z.id===q.id)),...d.msg]}
+      for(const k of PORTA)if(d[k]!=null&&!mem(k,d[k]))throw Error('memoria piena');for(const[r_]of RELAY)mem('numero_'+r_,null);mem('unito',1);mem('schema',2);mem('niente',null);nota('arrivato da Firefox: '+d.io.n);location.replace(location.pathname)};
+    if(io&&io.k!==d.io.k){dico(`In Chrome c’è già «${io.n}», ${io.num||''}. Vuoi usare al suo posto «${d.io.n}», ${d.io.num||''}, che viene da Firefox?`);$('#arrivoSi').hidden=false;$('#arrivoSi').textContent='Usa '+d.io.n+' da Firefox';$('#arrivoNo').textContent='Tieni quello di Chrome';$('#arrivoSi').onclick=prendi}else prendi()}
+  catch(e){clearInterval(o);nota('arrivo da Firefox: '+errore(e));dico('Non ci sono riuscito: '+errore(e)+'. Torna in Firefox e tocca «Resto in Firefox»: lì c’è ancora tutto.');$('#arrivoNo').textContent='Continua in Chrome'}}
 function apriApp(){nota('passo alla finestra di Io Ti Vedo');location.href='intent://'+location.host+location.pathname+'#Intent;scheme=https;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end'}
 function striscia(){pannello();if(!mem('collegato')){$('#icona').hidden=true;return} // prima il collegamento: uscire dalla pagina adesso lo farebbe ripartire da zero
-  if((installata()||zitto)&&!comeApp()&&io&&!mem('niente')){$('#icona').hidden=false;$('#mettiIcona').hidden=false;$('#mettiIcona').textContent='Apri';$('#iconaTesto').textContent=messa?'Icona creata: cercala in fondo alle altre app':'È già fra le tue app, di solito in fondo';return}$('#mettiIcona').textContent='Installa';const f=/Android/.test(navigator.userAgent)&&/Firefox\//.test(navigator.userAgent),no=comeApp()||mem('niente')||!io;$('#icona').hidden=no||!(invito||f);$('#mettiIcona').hidden=!invito;$('#iconaTesto').textContent=invito?'Tienila tra le tue app':'Per avere l’icona: menu ⋮ di Firefox, poi Installa'}
+  if((installata()||zitto)&&!comeApp()&&io&&!mem('niente')){$('#icona').hidden=false;$('#mettiIcona').hidden=false;$('#mettiIcona').textContent='Apri';$('#iconaTesto').textContent=messa?'Icona creata: cercala in fondo alle altre app':'È già fra le tue app, di solito in fondo';return}$('#mettiIcona').textContent='Installa';const f=/Android/.test(navigator.userAgent)&&/Firefox\//.test(navigator.userAgent),no=comeApp()||mem('niente')||!io;$('#icona').hidden=no||!(invito||f);$('#mettiIcona').hidden=!invito&&!f;if(f&&!invito)$('#mettiIcona').textContent='Metti l’icona';$('#iconaTesto').textContent=invito?'Tienila tra le tue app':'Vuoi l’icona di Io Ti Vedo?'}
 // Rimettere l'icona: una pagina non puo' togliere un'app da Android. Si spiega come fare, e al ritorno si propone subito quella nuova.
 // Provato in Chromium: non propone di installare solo quando l'app c'e' gia'. Allora si offre di aprirla, e aprendola l'icona prende l'indirizzo nuovo.
 // L'identita' nel manifest deve restare «./», la stessa delle prime versioni: e' cosi' che l'icona nuova prende il posto della vecchia.
 let zitto=false;setTimeout(()=>{if(!invito&&!comeApp()&&!mem('installata')&&/Android.*Chrome\//.test(navigator.userAgent)){zitto=true;nota('icona: Chrome non la propone, di solito perché l’app c’è già');striscia()}},5000);
 let messa=false;function pannello(){if($('#rimettiBox').hidden)return;const f=/Firefox\//.test(navigator.userAgent),app=comeApp();
-  $('#rimettiTesto').textContent=messa?'Fatto. L’icona nuova si chiama «Io Ti Vedo» ed è di solito in fondo alle altre app. Per averla davanti, tienila premuta e trascinala nella prima schermata.':app?'Sei già nell’app, e questa icona funziona. Se ne hai un’altra che dà errore, tienila premuta e scegli «Disinstalla».':invito?'Tocca «Installa»: creo l’icona giusta. Prende il posto della vecchia.':f?'1. Tieni premuta la vecchia icona e toglila.\n2. Torna qui, apri il menu ⋮ di Firefox e scegli «Installa».':'L’app c’è già su questo telefono. Tocca «Apri»: da lì l’icona si aggiorna da sola.';
-  $('#rimettiOra').hidden=messa||app||!invito&&f;$('#rimettiOra').textContent=invito?'Installa':'Apri'}
-$('#rimetti').onclick=()=>{$('#diario').hidden=true;$('#rimettiBox').hidden=false;if(!history.state?.chat)history.pushState({chat:1},'');pannello()};$('#rimettiOra').onclick=()=>invito?chiediIcona():apriApp();
+  $('#rimettiTesto').textContent=messa?'Fatto. L’icona nuova si chiama «Io Ti Vedo» ed è di solito in fondo alle altre app. Per averla davanti, tienila premuta e trascinala nella prima schermata.':app?'Sei già nell’app, e questa icona funziona. Se ne hai un’altra che dà errore, tienila premuta e scegli «Disinstalla».':invito?'Tocca «Installa»: creo l’icona giusta. Prende il posto della vecchia.':f?'Firefox non sa creare icone da solo, Chrome sì. Tocca «Metti l’icona»: passo a Chrome portando con me nome, numero, amici e messaggi.':'L’app c’è già su questo telefono. Tocca «Apri»: da lì l’icona si aggiorna da sola.';
+  $('#rimettiOra').hidden=messa||app;$('#rimettiOra').textContent=invito?'Installa':f?'Metti l’icona':'Apri'}
+$('#rimetti').onclick=()=>{$('#diario').hidden=true;$('#rimettiBox').hidden=false;if(!history.state?.chat)history.pushState({chat:1},'');pannello()};$('#rimettiOra').onclick=()=>invito?chiediIcona():volpe?passaAChrome():apriApp();
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();invito=e;zitto=false;if(mem('installata')){mem('installata',null);R=R.filter(x=>x[1]!=='icona installata');mem('reg',R)}striscia()});addEventListener('appinstalled',()=>{nota('icona installata');mem('installata',1);messa=true;striscia()});
-$('#mettiIcona').onclick=()=>installata()?apriApp():chiediIcona();$('#nienteIcona').onclick=()=>{mem('niente',1);if(installata())$('#icona').hidden=true;else striscia()};
+$('#mettiIcona').onclick=()=>volpe&&!invito?passaAChrome():installata()||zitto?apriApp():chiediIcona();$('#nienteIcona').onclick=()=>{mem('niente',1);if(installata())$('#icona').hidden=true;else striscia()};
 // Il link e' sempre lo stesso e non contiene niente: il numero sta scritto nel messaggio. Col nome del file, perche' l'indirizzo corto su GitHub a volte da' 404.
 const invitaCon=b=>async()=>{if(!io.num)return;const url=new URL('index.html',location.href).href,testo='Scrivimi su Io Ti Vedo. Il mio numero è '+io.num,era=b.textContent;try{if(navigator.share)await navigator.share({title:'Io Ti Vedo',text:testo,url});else{await navigator.clipboard.writeText(testo+'\n'+url);b.textContent='Copiato';setTimeout(()=>b.textContent=era,2500)}}catch{}};
 $('#invita').onclick=invitaCon($('#invita'));$('#invita2').onclick=invitaCon($('#invita2'));
@@ -312,7 +345,7 @@ if(history.state||location.search)history.replaceState(null,'',location.pathname
 (async()=>{
   // Funziona la finestra che si sta guardando: tornando davanti riprende il posto da sola. Una scheda nascosta non lo prende mai.
   if(document.hidden)await new Promise(r=>document.addEventListener('visibilitychange',function f(){if(!document.hidden){document.removeEventListener('visibilitychange',f);r()}}));
-  const riprendi=()=>{if(fermo&&!document.hidden)location.reload()};document.addEventListener('visibilitychange',riprendi);addEventListener('focus',riprendi);addEventListener('pageshow',e=>{if(e.persisted)riprendi()});
+  const riprendi=()=>{if(fermo&&!document.hidden&&$('#passato').hidden)location.reload()};document.addEventListener('visibilitychange',riprendi);addEventListener('focus',riprendi);addEventListener('pageshow',e=>{if(e.persisted)riprendi()});
   if(navigator.locks)await new Promise(ok=>{navigator.locks.request('oicq15',{steal:true},()=>{ok();return new Promise(()=>{})}).catch(()=>{fermo=true;$('#dentro').hidden=true;$('#ingresso').hidden=true;$('#doppia').hidden=false;tor_?.then(c=>c.close()).catch(()=>{});for(const c of canali){c.pronto=false;c.sveglia?.()}})});
   io=mem('io');gente=mem('gente')||{};msg=leggiMsg();cerco=mem('cerco')||{};chiede=mem('chiede')||{};Object.assign(bozze,mem('bozze')||{});
-  await ripulisci();if(io)parti()})();
+  await ripulisci();if(PASSA)return arrivo(PASSA);if(mem('passato')){ferma();mostraPassato();return}if(io)parti()})();
