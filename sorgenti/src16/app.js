@@ -1,11 +1,12 @@
 import{sonda}from'./sonda.js';
+import{chiamata as avviaMedia,puoChiamare}from'./chiamata.js';
 import {generateSecretKey,getPublicKey,finalizeEvent,verifyEvent} from 'nostr-tools/pure';
 import * as nip44 from 'nostr-tools/nip44';
 import {sha256} from '@noble/hashes/sha2.js';
 import {scryptAsync} from '@noble/hashes/scrypt.js';
 const $=s=>document.querySelector(s),dorme=ms=>new Promise(r=>setTimeout(r,ms)),T=x=>new TextEncoder().encode(x);
 const BASE=[['oxtr','ws://oxtrdevav64z64yb7x6rjg4ntzqjhedm5b5zjqulugknhzr46ny2qbad.onion'],['gnostr2','ws://gnostr2jnapk72mnagq3cuykfon73temzp77hcbncn4silgt77boruid.onion']];
-const Q0=new URLSearchParams(location.search),VERSIONE='043',KIND=4243,VIVO=24243,GIORNO=86400;
+const Q0=new URLSearchParams(location.search),VERSIONE='044',KIND=4243,VIVO=24243,GIORNO=86400;
 const hex=b=>[...b].map(x=>x.toString(16).padStart(2,'0')).join(''),daHex=h=>Uint8Array.from(h.match(/../g),x=>parseInt(x,16)),H=x=>/^[0-9a-f]{64}$/.test(x);
 let pieno=false; // il telefono non accetta piu' dati: si dice, e non si conferma niente che non sia stato salvato
 let fermo=false; // un'altra finestra ha preso il posto di questa: non scrivere piu' niente
@@ -66,7 +67,7 @@ const tor=()=>tor_??=(async()=>{const t=performance.now();di('Entro in Tor…');
   let mb=0;const c=await w.WebtorClient.create({directorySeed:seme,connectionTimeoutMs:600000,onLog:(m,l)=>{if((l==='warn'||l==='error')&&!/HSDir/.test(m))nota('Tor '+l+': '+String(m).slice(0,140))},onDirectoryChange:x=>{mb=x.length/1e6;db('readwrite',s=>s.put(x,'seme')).catch(()=>{})}});
   nota(`entrato in Tor in ${sec(performance.now()-t)} · ${mb?`elenco scaricato, ${mb.toFixed(1)} MB`:'elenco già in memoria'}`);di('Cerco i relay…');return c})().catch(e=>{tor_=null;throw e});
 // Dopo una lunga pausa il telefono puo' lasciare un client Tor che sembra vivo ma non porta piu' niente: dopo tre guasti di fila lo si rifa' da capo.
-let guasti=0,perche='';async function rifaiTor(){const v=tor_;tor_=null;guasti=0;nota('client Tor bloccato, lo riavvio');try{const c=await v;c?.close?.().catch(()=>{})}catch{}}
+let guasti=0,perche='';async function rifaiTor(){if(inChiamata())return;const v=tor_;tor_=null;guasti=0;nota('client Tor bloccato, lo riavvio');try{const c=await v;c?.close?.().catch(()=>{})}catch{}}
 const breve=e=>/HTTP 404/.test(e)?'relay spento':/1006|Snowflake|Network/i.test(e)?'ingresso Tor non raggiungibile':/tim(ed|e) ?out|scaduto/i.test(e)?'nessuna risposta':e.slice(0,60);
 class Canale{ // un collegamento stabile per relay: riceve in tempo reale e conferma le spedizioni
   constructor(n,u){this.n=n;this.u=u;this.ok=new Map();this.pronto=false;this.mai=true;this.inCorso=false;this.ancora=false;this.attese=new Map()}
@@ -130,6 +131,7 @@ function arriva(ev,via){if(!ev||visti.has(ev.id)&&ev.tags.some(t=>t[1]===io.c))r
   if(x.kind===16||x.kind===17){let s;try{s=JSON.parse(x.content)}catch{return visto(ev.id)}if(s.k!==di||!buona(s)||!H(s.pr))return visto(ev.id);scheda(s,x.kind===16,x.created_at);visto(ev.id);return}
   if(x.kind===19){visto(ev.id);let o;try{o=JSON.parse(x.content)}catch{return}if(g&&H(o.cp)&&custodie[di]!==o.cp&&(custodie[di]||Object.keys(custodie).length<10)){custodie[di]=o.cp;mem('custodie',custodie);nota('custodisco la copia cifrata di '+g.n);RELAY.forEach(z=>mem('copieT_'+z[0],null));canali.forEach(c=>c.copie())}return}
   if(x.kind===20){visto(ev.id);let o;try{o=JSON.parse(x.content)}catch{return}if(g&&Array.isArray(o.rel)){const l=o.rel.slice(0,5).map(pulito).filter(Boolean),v=mem('relayAmici')||[],n=[...new Set([...l,...v])].slice(0,20);if(l.some(u=>!v.includes(u))){mem('relayAmici',n);setTimeout(()=>cercaRelay('amici'),3000)}}return}
+  if(x.kind===21){visto(ev.id);if(g&&!tolti().includes(di))segnaleCall(g,x);return}
   if(x.kind===18){visto(ev.id);if(g&&!tolti().includes(di))lab(g,x);return}
   if(x.kind!==14&&x.kind!==15)return visto(ev.id);
   if(!g){attesa.push([ev,via]);if(attesa.length>300)attesa.shift();return} // non ancora accettato: resta sul relay e si legge dopo
@@ -195,17 +197,17 @@ function spedisciTutto(){if(fermo)return;for(const x of attesa.splice(0))if(!vis
 /* ---------- prova di voce e video su Tor ----------
    Solo misura: dati casuali grandi come voce e video, niente microfono e niente fotocamera. Chi accetta pubblica un indirizzo .onion usa e getta,
    lo manda firmato e cifrato con un segreto, e chi ha chiesto lo presenta su ogni flusso. Nessun ripiego sulla rete diretta. */
-let prova=null;const SEC=+Q0.get('labsec')||60,entro=(p,ms,che,tardi)=>new Promise((ok,no)=>{let via=false;const t=setTimeout(()=>{via=true;no(Error('tempo scaduto: '+che))},ms);prova?.stop.push(()=>{if(!via){via=true;clearTimeout(t);no(Error('prova annullata'))}});Promise.resolve(p).then(x=>{clearTimeout(t);if(via)tardi?.(x);else{via=true;ok(x)}},e=>{clearTimeout(t);if(!via){via=true;no(e)}})});
-async function segnala(g,o){const ev=perLui(g,finalizeEvent({kind:18,created_at:Math.floor(Date.now()/1000),tags:[['p',g.k]],content:JSON.stringify(o)},daHex(io.s)),300);const l=canali.filter(c=>c.pronto);if(!l.length)throw Error('non collegato');
+let prova=null,chiamata=null;const inChiamata=()=>!!chiamata&&!chiamata.fine;const SEC=+Q0.get('labsec')||60,entro=(p,ms,che,tardi)=>new Promise((ok,no)=>{let via=false;const t=setTimeout(()=>{via=true;no(Error('tempo scaduto: '+che))},ms);(inChiamata()?chiamata:prova)?.stop.push(()=>{if(!via){via=true;clearTimeout(t);no(Error('annullata'))}});Promise.resolve(p).then(x=>{clearTimeout(t);if(via)tardi?.(x);else{via=true;ok(x)}},e=>{clearTimeout(t);if(!via){via=true;no(e)}})});
+async function segnala(g,o,kind=18){const ev=perLui(g,finalizeEvent({kind,created_at:Math.floor(Date.now()/1000),tags:[['p',g.k]],content:JSON.stringify(o)},daHex(io.s)),300);const l=canali.filter(c=>c.pronto);if(!l.length)throw Error('non collegato');
   await Promise.any(l.map(async c=>{const[ok,m]=await c.manda(ev);if(!ok)throw Error(m)})).catch(()=>{throw Error('il relay non ha accettato la richiesta')})}
 const chiudi=x=>x?.close?.()?.catch?.(()=>{}),labDi=t=>{$('#labTesto').textContent=t;nota('prova Tor: '+t.split('\n')[0])};
 function labVista(){const b=$('#lab');if(b.hidden)return;const att=prova&&!prova.fine;$('#labFerma').hidden=!att;$('#labSi').hidden=$('#labNo').hidden=prova?.fase!=='chiesto';$('#labFerma').hidden||=prova?.fase==='chiesto';$('#labCopia').hidden=!prova?.fine||!prova.dati;
   const l=Object.values(gente).filter(g=>!tolti().includes(g.k)&&inLinea(g.k));$('#labChi').replaceChildren(...(att?[]:l.map(g=>{const e=nodo('button','Prova con '+g.n);e.onclick=()=>labChiedi(g);return e})));if(!prova)$('#labTesto').textContent=l.length?'Misura se la rete Tor regge voce e video fra due telefoni. Viaggiano solo dati finti: niente microfono, niente fotocamera. Dura circa tre minuti, e bisogna tenere aperta la pagina su tutti e due.':'Serve un amico in linea, con Open-ITV aperto.'}
 const labApri=()=>{$('#diario').hidden=true;$('#lab').hidden=false;if(!history.state?.chat)history.pushState({chat:1},'');labVista()};
 const nuova=(g,id,ruolo,fase)=>prova={g,id,ruolo,fase,stop:[],risorse:[],tempi:{},esiti:[],t0:performance.now()};
-async function labChiedi(g){if(prova&&!prova.fine)return;const p=nuova(g,hex(crypto.getRandomValues(new Uint8Array(16))),'chiama','attesa');labDi(`Aspetto che ${g.n} accetti…`);labVista();try{await segnala(g,{id:p.id,che:'invito'});await entro(new Promise(ok=>{p.risposta=ok;if(p.onion)ok()}),120000,g.n+' non ha risposto. Deve avere Open-ITV aperto e aggiornato');}catch(e){return labFine(p,e)}labCorri(p)}
+async function labChiedi(g){if(inChiamata()||prova&&!prova.fine)return;const p=nuova(g,hex(crypto.getRandomValues(new Uint8Array(16))),'chiama','attesa');labDi(`Aspetto che ${g.n} accetti…`);labVista();try{await segnala(g,{id:p.id,che:'invito'});await entro(new Promise(ok=>{p.risposta=ok;if(p.onion)ok()}),120000,g.n+' non ha risposto. Deve avere Open-ITV aperto e aggiornato');}catch(e){return labFine(p,e)}labCorri(p)}
 function lab(g,x){if(Math.abs(Date.now()/1000-x.created_at)>150)return;let o;try{o=JSON.parse(x.content)}catch{return}if(!/^[0-9a-f]{32}$/.test(o.id))return;
-  if(o.che==='invito'){if(prova&&!prova.fine)return void segnala(g,{id:o.id,che:'no',perche:'occupato'}).catch(()=>{});if(aperto)$('#indietro').click();nuova(g,o.id,'risponde','chiesto');suono('entra');setTimeout(()=>{labApri();labDi(`${g.n} ti chiede una prova della rete.\nTre minuti di dati finti: niente microfono, niente fotocamera. Tieni aperta questa pagina.`);labVista()},50);const p=prova;setTimeout(()=>{if(prova===p&&p.fase==='chiesto')labFine(p,Error('richiesta scaduta'))},110000);return}
+  if(o.che==='invito'){if(inChiamata()||prova&&!prova.fine)return void segnala(g,{id:o.id,che:'no',perche:'occupato'}).catch(()=>{});if(aperto)$('#indietro').click();nuova(g,o.id,'risponde','chiesto');suono('entra');setTimeout(()=>{labApri();labDi(`${g.n} ti chiede una prova della rete.\nTre minuti di dati finti: niente microfono, niente fotocamera. Tieni aperta questa pagina.`);labVista()},50);const p=prova;setTimeout(()=>{if(prova===p&&p.fase==='chiesto')labFine(p,Error('richiesta scaduta'))},110000);return}
   const p=prova;if(!p||p.fine&&o.che!=='esito'||p.id!==o.id||p.g.k!==g.k)return;
   if(o.che==='no')labFine(p,Error(o.perche==='occupato'?g.n+' sta già facendo una prova':g.n+' ha detto di no'),true);
   else if(o.che==='indirizzo'&&p.ruolo==='chiama'&&/^[a-z2-7]{56}\.onion$/.test(o.onion)&&/^[0-9a-f]{64}$/.test(o.segreto)){p.onion=o.onion;p.segreto=o.segreto;p.risposta?.()}
@@ -242,8 +244,55 @@ setInterval(()=>{if(!io||fermo)return;if(!document.hidden){batti();canali.forEac
    Originali, generati qui. Solo a pagina aperta e visibile; con lo stato Occupato si tace. */
 let ac=null;addEventListener('pointerdown',()=>{try{ac??=new AudioContext();if(ac.state==='suspended')ac.resume()}catch{}});
 function colpo(q,f,f2,d,v,tipo='triangle'){const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+q;o.type=tipo;o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(f2,t+d);g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(v,t+.008);g.gain.exponentialRampToValueAtTime(.0001,t+d);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+d+.02)}
-const SUONI={arrivo(){for(const q of[0,.13,.34])colpo(q,q===.34?330:240,q===.34?210:130,.11,.5)},entra(){colpo(0,392,400,.16,.16,'sine');colpo(.12,587,600,.28,.18,'sine')},invio(){colpo(0,900,1500,.05,.1,'square')}};
+const SUONI={arrivo(){for(const q of[0,.13,.34])colpo(q,q===.34?330:240,q===.34?210:130,.11,.5)},entra(){colpo(0,392,400,.16,.16,'sine');colpo(.12,587,600,.28,.18,'sine')},invio(){colpo(0,900,1500,.05,.1,'square')},squillo(){for(const q of[0,.18,.36,.54,.9,1.08,1.26,1.44])colpo(q,q%.36<.1?880:660,q%.36<.1?860:640,.16,.35)},attesa(){colpo(0,425,425,.9,.1,'sine')}};
 function suono(n){if(document.hidden||umore==='occupato')return;document.documentElement.dataset.suono=n;if(ac?.state==='running')SUONI[n]()}
+/* ---------- chiamate ----------
+   Chi riceve lo squillo prepara subito un indirizzo .onion usa e getta, ma lo manda solo se risponde. Tutto passa da Tor: non c'e' ripiego sulla rete diretta. */
+const cT=t=>{$('#callTesto').textContent=t;$('#callTesto').hidden=!t},mmss=x=>Math.floor(x/60)+':'+String(x%60).padStart(2,'0');
+const ERR={NotAllowedError:'Il microfono è bloccato. Tocca il lucchetto accanto all’indirizzo, o le impostazioni dell’app, e consenti il microfono.',NotFoundError:'Non trovo un microfono.',NotReadableError:'Il microfono è occupato da un’altra app.'};
+function vistaCall(){const p=chiamata,f=p?.fase,vivo=p&&!p.fine;$('#call').hidden=!p;if(!p)return;$('#callNome').textContent=p.g.n;
+  for(const[id,v]of[['callSi',vivo&&f==='squilla'],['callSiVideo',vivo&&f==='squilla'],['callNo',vivo&&f==='squilla'],['callMuto',vivo&&f==='parlo'],['callCam',vivo&&f==='parlo'],['callGira',vivo&&f==='parlo'&&!!p.cam],['callFine',vivo&&f!=='squilla'],['callRichiama',p.fine&&inLinea(p.g.k)],['callEsci',p.fine]])$('#'+id).hidden=!v;
+  $('#callFine').textContent=f==='parlo'?'Chiudi':'Annulla';$('#callSi').textContent='Rispondi';$('#callSiVideo').textContent=p.video?'Solo voce':'Con video';$('#callIo').hidden=!vivo||!p.cam;$('#callLui').hidden=!vivo||!p.vedo;
+  $('#callMuto').setAttribute('aria-pressed',!!p.muto);$('#callMuto').textContent=p.muto?'Microfono spento':'Microfono';$('#callCam').textContent=p.cam?'Spegni video':'Accendi video'}
+const nuovaCall=(g,id,ruolo,fase,video)=>{chiamata={g,id,ruolo,fase,video,stop:[],risorse:[],tempi:{},t0:performance.now(),verso:'user'};if(!history.state?.chat)history.pushState({chat:1,call:1},'');accendi();$('#callTempo').textContent='';vistaCall();return chiamata};
+async function apriMic(p){p.ctx=new AudioContext({sampleRate:48000,latencyHint:'interactive'});p.ctx.resume().catch(()=>{});const m=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}});if(p.fine){m.getTracks().forEach(t=>t.stop());throw Error('annullata')}p.mic=m;m.getAudioTracks()[0].onended=()=>{if(!p.fine)fineCall(p,'Il microfono si è spento.')}}
+async function apriCam(p,verso=p.verso){const m=await navigator.mediaDevices.getUserMedia({video:{facingMode:verso,width:{ideal:640},height:{ideal:480},frameRate:{ideal:15}}});if(p.fine){m.getTracks().forEach(t=>t.stop());return}spegniCam(p);p.cam=m;p.verso=verso;const v=$('#callIo');v.srcObject=m;v.classList.toggle('specchio',verso==='user');v.play().catch(()=>{});p.media?.occhio(v);vistaCall()}
+function spegniCam(p,dillo){p.cam?.getTracks().forEach(t=>t.stop());p.cam=null;$('#callIo').srcObject=null;if(dillo)p.media?.occhio(null)}
+const provaCam=async(p,v)=>{try{await apriCam(p,v)}catch(e){nota('fotocamera: '+errore(e));p.avviso=e.name==='NotAllowedError'?'Fotocamera bloccata: resta la voce.':'Fotocamera non disponibile: resta la voce.'}};
+function squilla(p){const giro=()=>{if(p.fine||p.fase!=='squilla'&&p.fase!=='chiamo')return;if(!document.hidden&&umore!=='occupato'){document.documentElement.dataset.suono='squillo';if(ac?.state==='running')p.fase==='squilla'?SUONI.squillo():p.suona&&SUONI.attesa()}if(p.fase==='squilla')navigator.vibrate?.([300,200,300]);setTimeout(giro,3000)};giro()}
+async function chiama(g,video){if(inChiamata()||prova&&!prova.fine)return;const p=nuovaCall(g,hex(crypto.getRandomValues(new Uint8Array(16))),'chiama','chiamo',video);cT('Preparo la chiamata…');
+  try{if(!await puoChiamare())throw Error('Questo browser non può fare chiamate. Serve Chrome.');if(!inLinea(g.k))throw Error(g.n+' non è in linea adesso.');await apriMic(p);if(video)await provaCam(p);if(p.fine)return;
+    cT('Cerco '+g.n+'…');nota('chiamata a '+g.n+(video?' con video':''));await segnala(g,{id:p.id,che:'squillo',video},21);p.squillo=Date.now();squilla(p);
+    await entro(new Promise(ok=>{p.risposta=ok;if(p.onion)ok()}),60000,'nessuna risposta').catch(e=>{if(!p.fine){p.persa=true;throw Error(p.suona?g.n+' non ha risposto.':g.n+' non ha risposto. Deve avere Io Ti Vedo aperto e aggiornato.')}throw e});await collegaCall(p)}
+  catch(e){fineCall(p,ERR[e.name]||errore(e))}}
+async function rispondi(video){const p=chiamata;if(!p||p.fine||p.fase!=='squilla')return;p.fase='collego';vistaCall();cT('Preparo la chiamata…');try{await apriMic(p);if(video)await provaCam(p);if(p.fine)return;cT('Preparo il collegamento…');p.hs=await p.pub;if(p.fine)return;await segnala(p.g,{id:p.id,che:'indirizzo',onion:p.hs.onionAddress,segreto:p.segreto},21);await collegaCall(p)}catch(e){fineCall(p,ERR[e.name]||errore(e))}}
+async function collegaCall(p){p.fase='collego';vistaCall();cT('Mi collego a '+p.g.n+' attraverso Tor…');p.c=await tor();const[voce,video]=await flussi(p,2);if(p.fine)return;nota(`chiamata: flussi pronti in ${sec(p.tempi.flussi2)}`);
+  const m=await avviaMedia({voce,video,segreto:p.segreto,ruolo:p.ruolo,ctx:p.ctx,mic:p.mic,tela:$('#callLui'),nota,finita:(perche,mia)=>fineCall(p,mia?'Chiamata finita.':/dall’altra/.test(perche)?p.g.n+' ha chiuso.':perche[0].toUpperCase()+perche.slice(1)+'.',true),
+    stato(x){if(p.fine)return;if('video'in x){p.vedo=x.video;vistaCall()}if(x.senzaVideo){spegniCam(p);p.avviso=x.senzaVideo;vistaCall()}if('secondi'in x){$('#callTempo').textContent=mmss(x.secondi)+(x.ritardo!=null?` · ritardo ${(x.ritardo/1000).toFixed(1).replace('.',',')} s`:'');cT(x.debole?'Linea debole…':p.vedo?'':p.avviso||'Parla: '+p.g.n+' ti sente.')}}});
+  if(p.fine||!m){m?.fine();return}p.media=m;p.fase='parlo';p.inizio=Date.now();if(p.cam)m.occhio($('#callIo'));cT('Parla: '+p.g.n+' ti sente.');vistaCall()}
+function fineCall(p,perche,zitto){if(p.fine)return;p.fine=true;const parlava=p.fase==='parlo',sq=p.fase==='squilla';if(p.media){nota(p.media.riga());p.media.fine().catch(()=>{})}for(const f of p.stop.splice(0))f();const via=()=>{for(const x of p.risorse.splice(0))chiudi(x);p.pub?.then(chiudi,()=>{});p.ctx?.close().catch(()=>{})};p.media?setTimeout(via,1600):via();
+  p.mic?.getTracks().forEach(t=>t.stop());spegniCam(p);p.vedo=false;navigator.vibrate?.(0);if(!parlava)nota('chiamata: '+perche);if(!zitto)segnala(p.g,{id:p.id,che:'no',...(p.occupato?{perche:'rifiuta'}:{})},21).catch(()=>{});
+  if(p.ruolo==='chiama'&&p.fase==='chiamo'&&p.squillo&&!p.rifiutata&&(p.persa||Date.now()-p.squillo>5000))scrivi(p.g,`Ti ho ${p.video?'video':''}chiamato alle ${ora(p.squillo)}.`);
+  if(p!==chiamata)return;$('#callTempo').textContent=p.inizio?mmss(Math.round((Date.now()-p.inizio)/1000)):'';cT(perche);vistaCall();if(sq||perche==='Chiamata finita.'||perche==='Annullata.')setTimeout(()=>{if(chiamata===p)esciCall()},sq?2500:1200)}
+function esciCall(){if(inChiamata())return;chiamata=null;vistaCall();if(history.state?.call&&!aperto)history.back();disegna()}
+function segnaleCall(g,x){if(Math.abs(Date.now()/1000-x.created_at)>90)return;let o;try{o=JSON.parse(x.content)}catch{return}if(!/^[0-9a-f]{32}$/.test(o.id))return;const p=chiamata;
+  if(o.che==='squillo'){let mia=false;if(inChiamata()&&p.g.k===g.k&&p.ruolo==='chiama'&&p.fase==='chiamo'){if(o.id>p.id)return;mia=true} // ci siamo chiamati insieme: vale lo squillo con l'id piu' basso
+    else if(inChiamata()||prova&&!prova.fine)return void segnala(g,{id:o.id,che:'no',perche:'occupato'},21).catch(()=>{});
+    if(mia){p.fine=true;for(const f of p.stop.splice(0))f();p.mic?.getTracks().forEach(t=>t.stop());p.ctx?.close().catch(()=>{});spegniCam(p)}
+    puoChiamare().then(si=>{if(!si){scriviPersa(g,o);return segnala(g,{id:o.id,che:'no',perche:'browser'},21)}if(inChiamata())return;
+      const n=nuovaCall(g,o.id,'risponde','squilla',!!o.video);nota('chiamata da '+g.n);n.segreto=hex(crypto.getRandomValues(new Uint8Array(32)));n.pub=(async()=>{const h=await entro((await tor()).publishOnionService(),120000,'pubblicazione dell’indirizzo',chiudi).catch(e=>{nota('chiamata, indirizzo: '+errore(e));throw Error('Tor non è riuscito a preparare il collegamento. Riprovate.')});if(n.fine)chiudi(h);else n.risorse.push(h);return h})();n.pub.catch(e=>nota('chiamata: '+errore(e)));
+      segnala(g,{id:o.id,che:'suona'},21).catch(()=>{});if(mia)return rispondi(p.video);cT(o.video?'Ti sta videochiamando.':'Ti sta chiamando.');squilla(n);setTimeout(()=>{if(n.fase==='squilla')fineCall(n,'Chiamata persa.',true)},65000)}).catch(e=>nota('chiamata: '+errore(e)));return}
+  if(!p||p.fine||p.id!==o.id||p.g.k!==g.k)return;
+  if(o.che==='no'){p.rifiutata=true;fineCall(p,o.perche==='occupato'?g.n+' è già in un’altra chiamata.':o.perche==='browser'?g.n+' usa un browser che non fa chiamate. Gli serve Chrome.':p.fase==='squilla'?g.n+' ha smesso di chiamare.':p.fase==='chiamo'?g.n+' non può rispondere.':g.n+' ha chiuso.',true)}
+  else if(p.ruolo==='chiama'&&o.che==='suona'){p.suona=true;if(p.fase==='chiamo')cT('Sta squillando da '+g.n+'…')}
+  else if(p.ruolo==='chiama'&&p.fase==='chiamo'&&o.che==='indirizzo'&&/^[a-z2-7]{56}\.onion$/.test(o.onion)&&/^[0-9a-f]{64}$/.test(o.segreto)){p.onion=o.onion;p.segreto=o.segreto;p.risposta?.()}}
+const scriviPersa=(g,o)=>nota(g.n+' ha chiamato'+(o.video?' con video':'')+', ma questo browser non fa chiamate');
+$('#chiamaVoce').onclick=()=>gente[aperto]&&chiama(gente[aperto],false);$('#chiamaVideo').onclick=()=>gente[aperto]&&chiama(gente[aperto],true);
+$('#callSi').onclick=()=>rispondi(chiamata.video);$('#callSiVideo').onclick=()=>rispondi(!chiamata.video);$('#callNo').onclick=()=>fineCall(chiamata,'Hai rifiutato la chiamata.');$('#callFine').onclick=()=>fineCall(chiamata,chiamata.fase==='parlo'?'Chiamata finita.':'Annullata.');$('#callEsci').onclick=esciCall;$('#callRichiama').onclick=()=>{const p=chiamata;chiamata=null;chiama(p.g,p.video)};
+$('#callMuto').onclick=()=>{const p=chiamata;p.muto=!p.muto;p.media?.muto(p.muto);vistaCall()};
+$('#callCam').onclick=async()=>{const p=chiamata,b=$('#callCam');b.disabled=true;p.avviso='';if(p.cam){spegniCam(p,true);vistaCall()}else await provaCam(p);b.disabled=false};
+$('#callGira').onclick=async()=>{const p=chiamata,b=$('#callGira'),v=p.verso==='user'?'environment':'user';b.disabled=true;p.cam?.getTracks().forEach(t=>t.stop());await provaCam(p,v);if(p.cam&&p.cam.getVideoTracks()[0].readyState==='ended')await provaCam(p,v==='user'?'environment':'user');b.disabled=false};
+addEventListener('popstate',()=>{if(inChiamata())history.pushState({chat:1,call:1},'')});addEventListener('pagehide',()=>{if(inChiamata())fineCall(chiamata,'Pagina chiusa.')});
 /* ---------- schermo ---------- */
 const nodo=(t,x,c)=>{const e=document.createElement(t);e.textContent=x;if(c)e.className=c;return e};
 const COL={si:['#ffd34d','#e8a51c'],assente:['#f3e7bd','#b9a25a'],occupato:['#f08a72','#b23a22'],invisibile:['#cfe0ee','#6d8ba3'],via:['#b9b7ad','#8d8b80']};
@@ -258,7 +307,7 @@ const quando=q=>Math.min(q.o,q.r||q.o); // un telefono con l'orologio avanti non
 let ultima='';
 function disegna(){if(fermo||!io)return;labVista();const stat=k=>inLinea(k)?vivi[k].s:'via',tutti=Object.values(gente),tolti=mem('tolti')||[],l=tutti.filter(g=>!tolti.includes(g.k)).sort((a,b)=>a.n.localeCompare(b.n)),nuovi=k=>msg.filter(q=>q.con===k&&q.da&&!q.v).length;
   cambiaChat();const g=gente[aperto];let c=0;$('#chat').hidden=!g;$('#dentro').classList.toggle('parla',!!g);
-  if(g){const box=$('#msg'),basso=box.scrollHeight-box.scrollTop-box.clientHeight<60||box.dataset.k!==g.k;$('#conChi').textContent=g.n+' · '+(!g.pr?(g.nuovo?'deve accettarti':'aspetto che risponda'):UMORI[stat(g.k)]||'Non in linea');$('#suoNumero').textContent=g.num||'';$('#etichetta').textContent='Messaggio per '+g.n;
+  if(g){const box=$('#msg'),basso=box.scrollHeight-box.scrollTop-box.clientHeight<60||box.dataset.k!==g.k;$('#conChi').textContent=g.n+' · '+(!g.pr?(g.nuovo?'deve accettarti':'aspetto che risponda'):UMORI[stat(g.k)]||'Non in linea');$('#suoNumero').textContent=g.num||'';$('#chiama').hidden=!g.pr;$('#etichetta').textContent='Messaggio per '+g.n;
     const mm=msg.filter(q=>q.con===g.k).sort((a,b)=>quando(a)-quando(b)).map(y=>{if(y.da&&!y.v&&!document.hidden){y.v=1;c=1}const p=nodo('p','',y.da?'suo':'mio');p.append(nodo('b',(y.da?g.n:io.n)+' ('+ora(y.o)+')'),nodo('span',y.t),nodo('small',y.da?'arrivato '+ora(y.r):dice(y)));return p});
     box.replaceChildren(...mm);box.dataset.k=g.k;if(basso)box.scrollTop=1e9}
   if(c)salva();
@@ -290,7 +339,7 @@ async function scopriRelay(c){const conta={};for(const k of canali.filter(x=>x.p
 // Tre trovati da solo, piu' due posti riservati a quelli degli amici.
 const EXTRA=3,AMICI=2,aggiunti=()=>RELAY.length-BASE.length;let cercando=false,dalCollegamento=0;
 function adottaRelay(u,copie){const n=nomeRelay(u);if(RELAY.some(x=>x[1]===u||x[0]===n)||fermo)return;mem('relayBuoni',[...(mem('relayBuoni')||[]).filter(x=>x[1]!==u),[n,u,Date.now()]]);if(!copie)mem('relayNoCopie',[...new Set([...(mem('relayNoCopie')||[]),n])]);RELAY.push([n,u]);const c=new Canale(n,u);canali.push(c);c.vivi();nota(`relay ${n}: aggiunto${copie?'':', ma non tiene le copie'}`)}
-async function cercaRelay(come){if(cercando||fermo||!io||document.hidden||prova&&!prova.fine||!canali.some(c=>c.pronto))return;if(!come&&(aggiunti()>=EXTRA||Date.now()-(mem('relayCerca')||0)<(aggiunti()?3:1)*GIORNO*1000))return;cercando=true;const tetto=EXTRA+(come==='amici'?AMICI:0);const b=$('#provaRelay'),a=mano=>come===mano;b.disabled=true;let luce2,fatti=0;try{if(a('mano'))luce2=await navigator.wakeLock?.request('screen')}catch{}
+async function cercaRelay(come){if(cercando||fermo||!io||document.hidden||inChiamata()||prova&&!prova.fine||!canali.some(c=>c.pronto))return;if(!come&&(aggiunti()>=EXTRA||Date.now()-(mem('relayCerca')||0)<(aggiunti()?3:1)*GIORNO*1000))return;cercando=true;const tetto=EXTRA+(come==='amici'?AMICI:0);const b=$('#provaRelay'),a=mano=>come===mano;b.disabled=true;let luce2,fatti=0;try{if(a('mano'))luce2=await navigator.wakeLock?.request('screen')}catch{}
   try{if(!a('amici'))mem('relayCerca',Date.now());const c=await tor(),es=mem('relayEsiti')||{},noti=[...new Set([...(mem('relayAmici')||[]),...(a('amici')?[]:CANDIDATI)])];b.textContent='Cerco indirizzi…';if(!a('amici'))for(const u of await scopriRelay(c))if(!noti.includes(u))noti.push(u);
     const q=noti.filter(u=>!RELAY.some(x=>x[1]===u)&&(a('mano')||!(Date.now()-(es[u]?.t||0)<7*GIORNO*1000))),tot=q.length;if(tot)nota(`cerco altri relay: ${tot} indirizzi da provare`);const mostra=()=>b.textContent=`Provati ${fatti} di ${tot}, aggiunti ${aggiunti()}`;mostra();
     await Promise.all((a('mano')?[0,1,2]:[0,1]).map(async()=>{for(let u;aggiunti()<tetto&&!fermo&&!(document.hidden&&!a('mano'))&&(u=q.shift());){let x;for(let g=0;g<2&&!x;g++)try{x=await provaRelay(c,u)}catch(e){const m=errore(e);if(g||/404/.test(m))x={no:/404/.test(m)?'spento':breve(m)}}
@@ -308,7 +357,9 @@ addEventListener('popstate',()=>{$('#diario').hidden=$('#nuovo').hidden=$('#rime
 $('#togli').onclick=()=>{if(!sicuro){sicuro=1;$('#togli').textContent='Sicuro?';timerTogli=setTimeout(nonSicuro,4000);return}nonSicuro();mem('tolti',[...new Set([...tolti(),aperto])]);nota('contatto tolto dalla lista');$('#indietro').click()};
 $('#indietro').onclick=()=>{if(history.state?.chat)history.back();else{aperto=null;disegna()}};$('#usaQui').onclick=()=>location.reload();
 $('#testo').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&matchMedia('(hover:hover)').matches){e.preventDefault();$('#modulo').requestSubmit()}};
-$('#modulo').onsubmit=e=>{e.preventDefault();const t=$('#testo').value.trim(),g=gente[aperto];if(!t||!g)return;const y={con:g.k,t:t.slice(0,2000),o:Date.now(),su:{}};y.id=interno(y).id;msg.push(y);if(!salva()){msg.pop();stato();return}suono('invio');$('#testo').value='';tieni();nota('messaggio scritto a '+g.n);disegna();spedisciTutto()};
+// Un messaggio parte sempre da qui, anche quello che dice della chiamata senza risposta.
+function scrivi(g,t){const y={con:g.k,t:t.slice(0,2000),o:Date.now(),su:{}};y.id=interno(y).id;msg.push(y);if(!salva()){msg.pop();stato();return false}nota('messaggio scritto a '+g.n);spedisciTutto();return true}
+$('#modulo').onsubmit=e=>{e.preventDefault();const t=$('#testo').value.trim(),g=gente[aperto];if(!t||!g||!scrivi(g,t))return;suono('invio');$('#testo').value='';tieni();disegna()};
 /* ---------- icona, inviti, aggiornamenti: tutto senza istruzioni ---------- */
 // Se la pagina ha cambiato indirizzo, l'app va riproposta: quella installata prima era un'altra.
 const percorso=location.pathname.replace(/index\.html$/,'');
@@ -389,7 +440,7 @@ let passando=false;async function passaAChrome(){if(passando)return;passando=tru
     let motivo='',fatto_=false;for(const c of vie){let i=0;for(;i<n;i++){const[ok,m]=await c.manda(busta(tagPassa(K),JSON.stringify({i,n,d:t.slice(i*9000,i*9000+9000)}),daHex(K),generateSecretKey(),1800));if(!ok){motivo=c.n+' '+m;break}}if(i===n){fatto_=true;break}}
     if(!fatto_)throw Error(motivo);
     nota(`passaggio a Chrome: ${n} buste`);mem('passato',{K,t:Date.now()});ferma();mostraPassato();versoChrome(K)}catch(e){nota('passaggio a Chrome: '+errore(e));dico('Non ci sono riuscito: '+errore(e)+'.')}finally{passando=false;b.forEach(x=>x.disabled=false)}}
-function ferma(){fermo=true;tor_?.then(c=>c.close()).catch(()=>{});for(const c of canali){c.pronto=false;c.sveglia?.()}}
+function ferma(){if(inChiamata())fineCall(chiamata,'Aperto in un altro posto: qui la chiamata si chiude.');fermo=true;tor_?.then(c=>c.close()).catch(()=>{});for(const c of canali){c.pronto=false;c.sveglia?.()}}
 function mostraPassato(){for(const x of['#dentro','#ingresso','#rimettiBox','#diario','#lab','#nuovo'])$(x).hidden=true;const p=JSON.parse(localStorage.oicq15_passato||'null'),vivo=p&&Date.now()-p.t<1500000;$('#passato').hidden=false;$('#passatoTesto').textContent=vivo?'Se Chrome non si è aperto da solo, tocca il tasto. Lì aspetta «Sei collegato» e tocca «Installa»: l’icona è fatta.':'Io Ti Vedo ora sta in Chrome, con i tuoi amici e i tuoi messaggi.';$('#passaOra').onclick=()=>versoChrome(vivo?p.K:'')}
 $('#resta').onclick=()=>{delete localStorage.oicq15_passato;location.reload()};$('#vaiChrome').hidden=!volpe;$('#vaiChrome').onclick=()=>versoChrome('');
 // In Chrome: si leggono le buste e si riparte da quei dati.
@@ -413,7 +464,7 @@ $('#mettiIcona').onclick=()=>volpe&&!invito?passaAChrome():installata()||zitto?a
 // Il link e' sempre lo stesso e non contiene niente: il numero sta scritto nel messaggio. Col nome del file, perche' l'indirizzo corto su GitHub a volte da' 404.
 const invitaCon=b=>async()=>{if(!io.num)return;const url=new URL('index.html',location.href).href,testo='Scrivimi su Io Ti Vedo. Il mio numero è '+io.num,era=b.textContent;try{if(navigator.share)await navigator.share({title:'Io Ti Vedo',text:testo,url});else{await navigator.clipboard.writeText(testo+'\n'+url);b.textContent='Copiato';setTimeout(()=>b.textContent=era,2500)}}catch{}};
 $('#invita').onclick=invitaCon($('#invita'));$('#invita2').onclick=invitaCon($('#invita2'));
-let ultimoControllo=0;async function aggiorna(){if(fermo||prova||document.hidden||Date.now()-ultimoControllo<300000)return;ultimoControllo=Date.now();try{const x=await fetch('versione.txt?'+Date.now(),{cache:'no-store'});if(!x.ok)return;const v=(await x.text()).trim();if(!/^[0-9a-z]{1,12}$/.test(v)||v===VERSIONE||sessionStorage.oicqV===v)return;
+let ultimoControllo=0;async function aggiorna(){if(fermo||prova||inChiamata()||document.hidden||Date.now()-ultimoControllo<300000)return;ultimoControllo=Date.now();try{const x=await fetch('versione.txt?'+Date.now(),{cache:'no-store'});if(!x.ok)return;const v=(await x.text()).trim();if(!/^[0-9a-z]{1,12}$/.test(v)||v===VERSIONE||sessionStorage.oicqV===v)return;
   if($('#testo').value||canali.some(c=>c.inCorso)&&msg.some(q=>!q.da&&!fatto(q.su))){ultimoControllo=0;return}sessionStorage.oicqV=v;nota('versione '+v+' disponibile, aggiorno');location.replace(location.pathname+'?v='+v)}catch{}}
 setInterval(aggiorna,60000);
 /* ---------- ingresso ---------- */
