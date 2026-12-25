@@ -1,0 +1,86 @@
+<!doctype html><html lang="it"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Open-ITV · Prova locale 015</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:24px 18px;max-width:560px;background:#10292e;color:#edf8f7;font:16px/1.5 system-ui}
+small{font-weight:700;letter-spacing:1px;color:#98d6ca}h1{font-size:30px;margin:6px 0;letter-spacing:-1px}
+p{margin:10px 0 16px}button,select{font:inherit;padding:12px;border:0;border-radius:10px;width:100%;margin:5px 0}
+button{color:#10292e;background:#a5edd4;font-weight:700}button:disabled,select:disabled{opacity:.55}
+canvas{width:100%;display:block;aspect-ratio:16/9;border-radius:12px;background:#06191c}#stato{color:#b4eddf}pre{white-space:pre-wrap;background:#173940;border-radius:12px;padding:14px;font:15px/1.5 monospace}pre:empty{display:none}
+</style></head><body>
+<small>OPEN-ITV &nbsp; / &nbsp; LAB 015</small>
+<h1>Quanto pesa il video?</h1>
+<p>12 secondi sul dispositivo. Solo fotocamera, senza microfono. La pagina non trasmette né salva le immagini. L’anteprima mostra il video decodificato.</p>
+<canvas id="schermo" width="256" height="144"></canvas>
+<p id="stato" role="status">Muoviti come in una conversazione e resta su questa pagina.</p>
+<label for="scelta">Codec · 256 × 144 · 6 fps · obiettivo 72 kbit/s</label>
+<select id="scelta"><option value="avc1.42E00C">H.264</option><option value="vp8">VP8</option><option value="vp09.00.20.08">VP9</option><option value="av01.0.04M.08">AV1</option></select>
+<button id="via">Prova la fotocamera</button>
+<pre id="esito"></pre>
+<p>Occorrono WebCodecs e il permesso per la fotocamera. Se il browser blocca il file locale, serve una pagina HTTPS. Il gestore del sito vede l’IP al caricamento. Qui non si misura Tor.</p>
+<script>
+const $=id=>document.getElementById(id),go=$('via'),pick=$('scelta'),out=$('esito'),show=x=>$('stato').textContent=x
+const canvas=$('schermo'),dest=canvas.getContext('2d')
+let abort=null,running=false
+function stop(){if(abort)abort.abort()}
+addEventListener('pagehide',stop)
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()})
+go.onclick=async()=>{
+ if(running){stop();return}
+ if(!window.VideoEncoder||!window.VideoDecoder||!navigator.mediaDevices?.getUserMedia){
+  show('WebCodecs o fotocamera indisponibili. Controlla browser e contesto HTTPS.');return
+ }
+ running=true;abort=new AbortController();const signal=abort.signal
+ let stream,enc,dec,fail,frames=0,skip=0,tot=0,max=0,last=-1,unique=0
+ const video=document.createElement('video');video.muted=true;video.playsInline=true
+ const c=document.createElement('canvas');c.width=256;c.height=144
+ const g=c.getContext('2d'),codec=pick.value
+ const cfg={codec,width:256,height:144,framerate:6,bitrate:72000,latencyMode:'realtime'}
+ if(codec.startsWith('avc'))cfg.avc={format:'annexb'}
+ const dc={codec,codedWidth:256,codedHeight:144,optimizeForLatency:true}
+ pick.disabled=true;go.textContent='Ferma la prova';out.textContent=''
+ const error=e=>{fail=e;stop()}
+ const check=()=>{if(signal.aborted)throw fail||Error('Prova interrotta')}
+ const bounded=p=>Promise.race([p,new Promise((_,no)=>setTimeout(()=>no(Error('Attesa scaduta')),4500))])
+ try{
+  show('Verifico il codec…')
+  if(!(await VideoEncoder.isConfigSupported(cfg)).supported||!(await VideoDecoder.isConfigSupported(dc)).supported)throw Error('Codec non disponibile, provane un altro')
+  check();show('Attendo il permesso per la fotocamera…')
+  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:480},height:{ideal:360}},audio:false})
+  signal.addEventListener('abort',()=>stream.getTracks().forEach(x=>x.stop()),{once:true})
+  check();video.srcObject=stream;await bounded(video.play());check()
+  dec=new VideoDecoder({error,output:f=>{try{dest.drawImage(f,0,0,256,144);frames++}finally{f.close()}}})
+  dec.configure(dc)
+  enc=new VideoEncoder({error,output:chunk=>{
+   tot+=chunk.byteLength;max=Math.max(max,chunk.byteLength)
+   try{dec.decode(chunk)}catch(e){error(e)}
+  }})
+  enc.configure(cfg)
+  const t0=performance.now()
+  let prevKey=-6
+  for(let i=0;i<72;i++){
+   await new Promise(r=>setTimeout(r,Math.max(0,t0+i*1000/6-performance.now())));check()
+   show('Misura in corso · '+(12-Math.floor(i/6))+' s')
+   if(performance.now()-t0-i*1000/6>160||enc.encodeQueueSize>=2){skip++;continue}
+   if(last!==video.currentTime){last=video.currentTime;unique++}
+   const w=video.videoWidth,h=video.videoHeight,k=Math.min(w/256,h/144)
+   g.drawImage(video,(w-256*k)/2,(h-144*k)/2,256*k,144*k,0,0,256,144)
+   const f=new VideoFrame(c,{timestamp:Math.round(i*1e6/6)}),keyFrame=i-prevKey>=6
+   if(keyFrame)prevKey=i
+   try{enc.encode(f,{keyFrame})}finally{f.close()}
+  }
+  stream.getTracks().forEach(x=>x.stop())
+  await bounded(enc.flush());await bounded(dec.flush());check()
+  show(frames===72&&unique>=70?'Misura conclusa':'Misura parziale. Controlla i fotogrammi e ripeti.')
+  out.textContent=[pick.selectedOptions[0].text+' · 12 s',frames+' / 72 decodificati',skip+' saltati prima della codifica',unique+' istanti video distinti',(tot*8/12000).toFixed(1)+' kbit/s medi di video',max+' byte nel frame maggiore',Math.ceil(max*8/200)+' ms per quel frame a 200 kbit/s','Esclusi voce e costi di rete'].join('\n')
+ }catch(e){show(String(fail||e))}
+ finally{
+  if(stream)stream.getTracks().forEach(x=>x.stop())
+  video.srcObject=null
+  for(const x of [enc,dec])if(x&&x.state!=='closed')x.close()
+  dest.clearRect(0,0,256,144);g.clearRect(0,0,256,144)
+  go.textContent='Prova la fotocamera';pick.disabled=false;running=false;abort=null
+ }
+}
+</script></body></html>

@@ -1,9 +1,10 @@
+import{sonda}from'./sonda.js';
 import {generateSecretKey,getPublicKey,finalizeEvent,verifyEvent} from 'nostr-tools/pure';
 import * as nip44 from 'nostr-tools/nip44';
 import {sha256} from '@noble/hashes/sha2.js';
 const $=s=>document.querySelector(s),dorme=ms=>new Promise(r=>setTimeout(r,ms)),T=x=>new TextEncoder().encode(x);
 const RELAY=[['oxtr','ws://oxtrdevav64z64yb7x6rjg4ntzqjhedm5b5zjqulugknhzr46ny2qbad.onion'],['gnostr2','ws://gnostr2jnapk72mnagq3cuykfon73temzp77hcbncn4silgt77boruid.onion']];
-const Q0=new URLSearchParams(location.search),VERSIONE='037',KIND=4243,VIVO=24243,GIORNO=86400;
+const Q0=new URLSearchParams(location.search),VERSIONE='038',KIND=4243,VIVO=24243,GIORNO=86400;
 const hex=b=>[...b].map(x=>x.toString(16).padStart(2,'0')).join(''),daHex=h=>Uint8Array.from(h.match(/../g),x=>parseInt(x,16)),H=x=>/^[0-9a-f]{64}$/.test(x);
 let pieno=false; // il telefono non accetta piu' dati: si dice, e non si conferma niente che non sia stato salvato
 let fermo=false; // un'altra finestra ha preso il posto di questa: non scrivere piu' niente
@@ -98,8 +99,8 @@ class Canale{ // un collegamento stabile per relay: riceve in tempo reale e conf
     finally{this.inCorso=false;if(this.pronto&&!fermo&&A.size){const vivi=new Set(lavori(this.n).map(l=>l.id));for(const id of A.keys())if(!vivi.has(id))A.delete(id);
       if(A.size)this.timer=setTimeout(()=>this.svuota(),Math.max(50,Math.min(...[...A.values()].map(a=>a.dopo))-Date.now()))}}}}
 const canali=RELAY.map(r=>new Canale(...r));
-const busta=(dest,testo,chiave,sk)=>{const t=Math.floor(Date.now()/1000);return finalizeEvent({kind:KIND,created_at:t,tags:[['t',dest],['expiration',String(t+7*GIORNO)]],content:nip44.encrypt(testo,chiave)},sk)};
-const perLui=(g,interno)=>{const e=generateSecretKey();return busta(g.c,JSON.stringify(interno),nip44.getConversationKey(e,g.k),e)}; // chiave esterna usa e getta: il relay non vede chi scrive
+const busta=(dest,testo,chiave,sk,dura=7*GIORNO)=>{const t=Math.floor(Date.now()/1000);return finalizeEvent({kind:KIND,created_at:t,tags:[['t',dest],['expiration',String(t+dura)]],content:nip44.encrypt(testo,chiave)},sk)};
+const perLui=(g,interno,dura)=>{const e=generateSecretKey();return busta(g.c,JSON.stringify(interno),nip44.getConversationKey(e,g.k),e,dura)}; // chiave esterna usa e getta: il relay non vede chi scrive
 /* ---------- arrivi ---------- */
 const visti=new Set(mem('visti')||[]);const visto=id=>{visti.add(id);mem('visti',[...visti].slice(-1500))};
 function arriva(ev,via){if(!ev||visti.has(ev.id)&&ev.tags.some(t=>t[1]===io.c))return;if(!verifyEvent(ev))return;
@@ -113,6 +114,7 @@ function arriva(ev,via){if(!ev||visti.has(ev.id)&&ev.tags.some(t=>t[1]===io.c))r
   let x;try{x=JSON.parse(nip44.decrypt(ev.content,nip44.getConversationKey(daHex(io.s),ev.pubkey)))}catch{return}
   if(!x||!verifyEvent(x)||!x.tags.some(t=>t[0]==='p'&&t[1]===io.k))return;const di=x.pubkey,g=gente[di];if((mem('no')||[]).includes(di))return visto(ev.id);
   if(x.kind===16||x.kind===17){let s;try{s=JSON.parse(x.content)}catch{return visto(ev.id)}if(s.k!==di||!buona(s)||!H(s.pr))return visto(ev.id);scheda(s,x.kind===16,x.created_at);visto(ev.id);return}
+  if(x.kind===18){visto(ev.id);if(g&&!tolti().includes(di))lab(g,x);return}
   if(x.kind!==14&&x.kind!==15)return visto(ev.id);
   if(!g){attesa.push([ev,via]);if(attesa.length>300)attesa.shift();return} // non ancora accettato: resta sul relay e si legge dopo
   if(x.kind===15){const y=msg.find(q=>q.id===x.content&&q.con===di&&!q.da);if(y&&!y.letto){y.letto=Date.now();if(!salva()){delete y.letto;stato();return}nota(`CONSEGNATO a ${g.n} · ${durata(Math.round((y.letto-y.o)/1000))} dopo l’invio`);disegna()}return visto(ev.id)}
@@ -163,6 +165,46 @@ function lavori(n){const l=[],k='numero_'+n,pubblica=()=>Math.abs(Date.now()-(me
     else{const serve=()=>daConfermare(y,n);if(serve())l.push({id:'r'+y.id,che:'conferma',serve,ev:()=>imbusta('r'+y.id,()=>perLui(g,finalizeEvent({kind:15,created_at:Math.floor(Date.now()/1000),tags:[['p',g.k],...(y.g?[['g',y.g]]:[])],content:y.id},daHex(io.s)))),fatto(){y.ric[n]=Date.now();salva()}})}}
   return l}
 function spedisciTutto(){if(fermo)return;for(const x of attesa.splice(0))if(!visti.has(x[0].id))arriva(...x);for(const c of canali)c.svuota()}
+/* ---------- prova di voce e video su Tor ----------
+   Solo misura: dati casuali grandi come voce e video, niente microfono e niente fotocamera. Chi accetta pubblica un indirizzo .onion usa e getta,
+   lo manda firmato e cifrato con un segreto, e chi ha chiesto lo presenta su ogni flusso. Nessun ripiego sulla rete diretta. */
+let prova=null;const SEC=+Q0.get('labsec')||60,entro=(p,ms,che,tardi)=>new Promise((ok,no)=>{let via=false;const t=setTimeout(()=>{via=true;no(Error('tempo scaduto: '+che))},ms);prova?.stop.push(()=>{if(!via){via=true;clearTimeout(t);no(Error('prova annullata'))}});Promise.resolve(p).then(x=>{clearTimeout(t);if(via)tardi?.(x);else{via=true;ok(x)}},e=>{clearTimeout(t);if(!via){via=true;no(e)}})});
+async function segnala(g,o){const ev=perLui(g,finalizeEvent({kind:18,created_at:Math.floor(Date.now()/1000),tags:[['p',g.k]],content:JSON.stringify(o)},daHex(io.s)),300);const l=canali.filter(c=>c.pronto);if(!l.length)throw Error('non collegato');
+  await Promise.any(l.map(async c=>{const[ok,m]=await c.manda(ev);if(!ok)throw Error(m)})).catch(()=>{throw Error('il relay non ha accettato la richiesta')})}
+const chiudi=x=>x?.close?.()?.catch?.(()=>{}),labDi=t=>{$('#labTesto').textContent=t;nota('prova Tor: '+t.split('\n')[0])};
+function labVista(){const b=$('#lab');if(b.hidden)return;const att=prova&&!prova.fine;$('#labFerma').hidden=!att;$('#labSi').hidden=$('#labNo').hidden=prova?.fase!=='chiesto';$('#labFerma').hidden||=prova?.fase==='chiesto';$('#labCopia').hidden=!prova?.fine||!prova.dati;
+  const l=Object.values(gente).filter(g=>!tolti().includes(g.k)&&inLinea(g.k));$('#labChi').replaceChildren(...(att?[]:l.map(g=>{const e=nodo('button','Prova con '+g.n);e.onclick=()=>labChiedi(g);return e})));if(!prova)$('#labTesto').textContent=l.length?'Misura se la rete Tor regge voce e video fra due telefoni. Viaggiano solo dati finti: niente microfono, niente fotocamera. Dura circa tre minuti, e bisogna tenere aperta la pagina su tutti e due.':'Serve un amico in linea, con Open-ITV aperto.'}
+const labApri=()=>{$('#diario').hidden=true;$('#lab').hidden=false;if(!history.state?.chat)history.pushState({chat:1},'');labVista()};
+const nuova=(g,id,ruolo,fase)=>prova={g,id,ruolo,fase,stop:[],risorse:[],tempi:{},esiti:[],t0:performance.now()};
+async function labChiedi(g){if(prova&&!prova.fine)return;const p=nuova(g,hex(crypto.getRandomValues(new Uint8Array(16))),'chiama','attesa');labDi(`Aspetto che ${g.n} accetti…`);labVista();try{await segnala(g,{id:p.id,che:'invito'});await entro(new Promise(ok=>{p.risposta=ok;if(p.onion)ok()}),120000,g.n+' non ha risposto. Deve avere Open-ITV aperto e aggiornato');}catch(e){return labFine(p,e)}labCorri(p)}
+function lab(g,x){if(Math.abs(Date.now()/1000-x.created_at)>150)return;let o;try{o=JSON.parse(x.content)}catch{return}if(!/^[0-9a-f]{32}$/.test(o.id))return;
+  if(o.che==='invito'){if(prova&&!prova.fine)return void segnala(g,{id:o.id,che:'no',perche:'occupato'}).catch(()=>{});if(aperto)$('#indietro').click();nuova(g,o.id,'risponde','chiesto');suono('entra');setTimeout(()=>{labApri();labDi(`${g.n} ti chiede una prova della rete.\nTre minuti di dati finti: niente microfono, niente fotocamera. Tieni aperta questa pagina.`);labVista()},50);const p=prova;setTimeout(()=>{if(prova===p&&p.fase==='chiesto')labFine(p,Error('richiesta scaduta'))},110000);return}
+  const p=prova;if(!p||p.fine&&o.che!=='esito'||p.id!==o.id||p.g.k!==g.k)return;
+  if(o.che==='no')labFine(p,Error(o.perche==='occupato'?g.n+' sta già facendo una prova':g.n+' ha detto di no'),true);
+  else if(o.che==='indirizzo'&&p.ruolo==='chiama'&&/^[a-z2-7]{56}\.onion$/.test(o.onion)&&/^[0-9a-f]{64}$/.test(o.segreto)){p.onion=o.onion;p.segreto=o.segreto;p.risposta?.()}
+  else if(o.che==='esito'&&o.esito&&typeof o.esito==='object'){p.altro=o.esito;if(p.fine)labMostra(p);else if(o.esito.errore)labFine(p,Error('sull’altro telefono, '+String(o.esito.errore).slice(0,120)),true)}}
+// Il primo messaggio di ogni flusso e' segreto + posto (0 voce, 1 video): chi non lo sa viene chiuso.
+async function riconosci(f,p){let b=new Uint8Array();while(b.length<33){const x=await f.receive();if(!x)throw Error('flusso chiuso');const y=new Uint8Array(b.length+x.length);y.set(b);y.set(x,b.length);b=y}if(hex(b.slice(0,32))!==p.segreto||b[32]>1)return null;let resto=b.length>33?b.slice(33):null;
+  return{posto:b[32],f:{receive:()=>{if(resto){const x=resto;resto=null;return Promise.resolve(x)}return f.receive()},sendBytes:x=>f.sendBytes(x),close:()=>f.close()}}}
+async function flussi(p,n){const l=[],t=performance.now();
+  if(p.ruolo==='chiama')for(let i=0;i<n;i++){const f=await entro(p.c.connectStream(p.onion,80),120000,'apertura del flusso',chiudi);p.risorse.push(f);const b=new Uint8Array(33);b.set(daHex(p.segreto));b[32]=i;await f.sendBytes(b);l[i]=f}
+  else while(l.filter(Boolean).length<n){const f=await entro(p.hs.accept(),150000,'attesa del flusso',chiudi);if(!f)throw Error('indirizzo chiuso');p.risorse.push(f);const x=await entro(riconosci(f,p),30000,'riconoscimento').catch(()=>null);if(!x||x.posto>=n||l[x.posto]){chiudi(f);continue}l[x.posto]=x.f}
+  p.tempi['flussi'+n]=Math.round(performance.now()-t);return l}
+async function labCorri(p){p.fase='corre';labVista();try{p.c=await tor();
+    if(p.ruolo==='risponde'){labDi('Preparo un indirizzo Tor usa e getta…');const t=performance.now();p.hs=await entro(p.c.publishOnionService(),240000,'pubblicazione dell’indirizzo',chiudi);p.tempi.pubblica=Math.round(performance.now()-t);p.risorse.push(p.hs);p.segreto=hex(crypto.getRandomValues(new Uint8Array(32)));await segnala(p.g,{id:p.id,che:'indirizzo',onion:p.hs.onionAddress,segreto:p.segreto});labDi(`Aspetto il collegamento di ${p.g.n}…`)}
+    else labDi(`Mi collego a ${p.g.n} attraverso Tor…`);
+    for(const n of[1,2]){const l=await flussi(p,n),fine=Date.now()+SEC*1000,che=n===1?'Prova 1 di 2, solo voce':'Prova 2 di 2, voce e video',ora_=()=>$('#labTesto').textContent=`${che}: ancora ${Math.max(0,Math.round((fine-Date.now())/1000))} secondi.\nResta qui e non spegnere lo schermo.`;nota('prova Tor: '+che);ora_();const o=setInterval(ora_,1000);try{const e=await sonda(l[0],l[1]||null,SEC);p.esiti.push(e);if(e.issue)throw Error('interrotta durante la prova '+n+': '+e.issue);if(e.hidden)throw Error('la pagina è finita in secondo piano: misura non valida')}finally{clearInterval(o)}}
+    labFine(p)}catch(e){labFine(p,e)}}
+function labFine(p,e,zitto){if(p.fine)return;p.fine=true;for(const f of p.stop.splice(0))f();for(const x of p.risorse.splice(0))chiudi(x);if(e)p.errore=errore(e);p.dati={versione:VERSIONE,quando:new Date().toISOString().slice(0,16),ruolo:p.ruolo,browser:navigator.userAgent.replace(/^Mozilla\/5.0 /,''),rete:navigator.connection?.type||navigator.connection?.effectiveType,tempi:p.tempi,errore:p.errore,esiti:p.esiti};
+  if(!zitto)segnala(p.g,p.fase==='chiesto'||p.annullata&&!p.esiti.length?{id:p.id,che:'no'}:{id:p.id,che:'esito',esito:p.dati}).catch(()=>{});labMostra(p)}
+const voceOk=v=>v.senzaEco>v.expected*.05?'Troppi pacchetti non tornano: non regge.':v.saltati>v.expected*.05?'Il telefono non riesce a spedire al ritmo della voce: non regge.':'';
+function giudizio(p){const[a,b]=p.esiti,v=a?.lanes[0],w=b?.lanes[0],x=b?.lanes[1],r=[];if(v)r.push(`Voce: metà dei pacchetti torna in ${v.rtt50} ms, 95 su 100 entro ${v.rtt95} ms. ${v.rtt95===null?'Niente è tornato.':voceOk(v)?voceOk(v):v.rtt95<=800&&v.gapMax<=250?'Buona, come una telefonata.':v.rtt95<=2000?'Si parla, ma con ritardo.':'Troppo lenta per parlare: meglio il walkie-talkie.'}`);
+  if(x)r.push(`Video: 95 immagini su 100 tornano entro ${x.rtt95} ms. ${x.entroLimitePct>=95&&x.gapMax<=1000&&!voceOk(w)&&w.rtt95-v.rtt95<=100?'Passa, senza disturbare la voce.':x.entroLimitePct>=95?'Passa, ma disturba la voce o va a scatti.':'Non regge a questa qualità.'}`);return r}
+function labMostra(p){if(p!==prova)return;labDi([p.errore?'Prova non riuscita: '+p.errore+'.':'Prova finita.',...giudizio(p),...(p.esiti.length?['«Torna» vuol dire andata e ritorno.',p.altro?'C’è anche la misura dell’altro telefono.':'']:[])].filter(Boolean).join('\n'));labVista()}
+$('#labApri').onclick=()=>{if(prova?.fine)prova=null;labApri()};$('#labSi').onclick=()=>{if(prova?.fase==='chiesto')labCorri(prova)};$('#labNo').onclick=()=>{if(prova)labFine(prova,Error('hai detto di no'))};$('#labFerma').onclick=()=>{if(prova){prova.annullata=true;labFine(prova,Error('prova annullata'))}};
+$('#labCopia').onclick=async()=>{const t='PROVA TOR '+JSON.stringify({mio:prova.dati,altro:prova.altro||null});try{await navigator.clipboard.writeText(t);$('#labCopia').textContent='Copiato'}catch{}setTimeout(()=>$('#labCopia').textContent='Copia i risultati',2500)};
+$('#labX').onclick=()=>{if(prova&&!prova.fine)return;if(history.state?.chat)history.back();else $('#lab').hidden=true};
+
 /* ---------- presenza ----------
    Un battito al minuto finche' la pagina e' visibile: passa dal relay ma non viene conservato. */
 const vivi={},UMORI={si:'In linea',assente:'Assente',occupato:'Occupato',invisibile:'Invisibile'},inLinea=k=>Date.now()-(vivi[k]?.t||0)<150000;let umore=mem('umore')||'si';if(!UMORI[umore])umore='si';
@@ -187,7 +229,7 @@ function cambiaChat(){if(mostrato===aperto)return;mostrato=aperto;$('#testo').va
 let sicuro=0,timerTogli;function nonSicuro(){clearTimeout(timerTogli);sicuro=0;$('#togli').textContent='Togli'}
 const quando=q=>Math.min(q.o,q.r||q.o); // un telefono con l'orologio avanti non tiene i suoi messaggi in fondo
 let ultima='';
-function disegna(){if(fermo||!io)return;const stat=k=>inLinea(k)?vivi[k].s:'via',tutti=Object.values(gente),tolti=mem('tolti')||[],stesso=n=>n.trim().toLowerCase(),omonimo=g=>stesso(g.n)===stesso(io.n)||tutti.some(x=>x.k!==g.k&&!tolti.includes(x.k)&&stesso(x.n)===stesso(g.n)),l=tutti.filter(g=>!tolti.includes(g.k)).sort((a,b)=>a.n.localeCompare(b.n)),nuovi=k=>msg.filter(q=>q.con===k&&q.da&&!q.v).length;
+function disegna(){if(fermo||!io)return;labVista();const stat=k=>inLinea(k)?vivi[k].s:'via',tutti=Object.values(gente),tolti=mem('tolti')||[],stesso=n=>n.trim().toLowerCase(),omonimo=g=>stesso(g.n)===stesso(io.n)||tutti.some(x=>x.k!==g.k&&!tolti.includes(x.k)&&stesso(x.n)===stesso(g.n)),l=tutti.filter(g=>!tolti.includes(g.k)).sort((a,b)=>a.n.localeCompare(b.n)),nuovi=k=>msg.filter(q=>q.con===k&&q.da&&!q.v).length;
   cambiaChat();const g=gente[aperto];let c=0;$('#chat').hidden=!g;$('#dentro').classList.toggle('parla',!!g);
   if(g){const box=$('#msg'),basso=box.scrollHeight-box.scrollTop-box.clientHeight<60||box.dataset.k!==g.k;$('#conChi').textContent=g.n+' · '+(g.nuovo&&!g.pr?'deve accettarti':UMORI[stat(g.k)]||'Non in linea');$('#suoNumero').textContent=g.num||'';$('#etichetta').textContent='Messaggio per '+g.n;
     const mm=msg.filter(q=>q.con===g.k).sort((a,b)=>quando(a)-quando(b)).map(y=>{if(y.da&&!y.v&&!document.hidden){y.v=1;c=1}const p=nodo('p','',y.da?'suo':'mio');p.append(nodo('b',(y.da?g.n:io.n)+' ('+ora(y.o)+')'),nodo('span',y.t),nodo('small',y.da?'arrivato '+ora(y.r):dice(y)));return p});
@@ -224,7 +266,7 @@ $('#aggiungi').onclick=()=>{if(!history.state?.chat)history.pushState({chat:1},'
 $('#cerca').onsubmit=async e=>{e.preventDefault();$('#esito').textContent='Un momento…';const t=await aggiungi($('#suo').value);$('#esito').textContent=t;if(!t)$('#x2').click()};
 const mostraMe=()=>{$('#nome').textContent='Tu: '+io.n;$('#numero').textContent=$('#mioNumero').textContent=io.num||'…'};
 // Il tasto Indietro di Android torna ai contatti invece di chiudere la finestra.
-addEventListener('popstate',()=>{$('#diario').hidden=$('#nuovo').hidden=$('#rimettiBox').hidden=true;aperto=null;disegna()});// Togliere un contatto lo nasconde soltanto qui. Se scrive di nuovo, ricompare.
+addEventListener('popstate',()=>{$('#diario').hidden=$('#nuovo').hidden=$('#rimettiBox').hidden=true;if(!prova||prova.fine)$('#lab').hidden=true;aperto=null;disegna()});// Togliere un contatto lo nasconde soltanto qui. Se scrive di nuovo, ricompare.
 $('#togli').onclick=()=>{if(!sicuro){sicuro=1;$('#togli').textContent='Sicuro?';timerTogli=setTimeout(nonSicuro,4000);return}nonSicuro();mem('tolti',[...new Set([...tolti(),aperto])]);nota('contatto tolto dalla lista');$('#indietro').click()};
 $('#indietro').onclick=()=>{if(history.state?.chat)history.back();else{aperto=null;disegna()}};$('#usaQui').onclick=()=>location.reload();
 $('#testo').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&matchMedia('(hover:hover)').matches){e.preventDefault();$('#modulo').requestSubmit()}};
@@ -255,7 +297,7 @@ $('#mettiIcona').onclick=()=>installata()?apriApp():chiediIcona();$('#nienteIcon
 // Il link e' sempre lo stesso e non contiene niente: il numero sta scritto nel messaggio. Col nome del file, perche' l'indirizzo corto su GitHub a volte da' 404.
 const invitaCon=b=>async()=>{if(!io.num)return;const url=new URL('index.html',location.href).href,testo='Scrivimi su Io Ti Vedo. Il mio numero è '+io.num,era=b.textContent;try{if(navigator.share)await navigator.share({title:'Io Ti Vedo',text:testo,url});else{await navigator.clipboard.writeText(testo+'\n'+url);b.textContent='Copiato';setTimeout(()=>b.textContent=era,2500)}}catch{}};
 $('#invita').onclick=invitaCon($('#invita'));$('#invita2').onclick=invitaCon($('#invita2'));
-let ultimoControllo=0;async function aggiorna(){if(fermo||document.hidden||Date.now()-ultimoControllo<300000)return;ultimoControllo=Date.now();try{const x=await fetch('versione.txt?'+Date.now(),{cache:'no-store'});if(!x.ok)return;const v=(await x.text()).trim();if(!/^[0-9a-z]{1,12}$/.test(v)||v===VERSIONE||sessionStorage.oicqV===v)return;
+let ultimoControllo=0;async function aggiorna(){if(fermo||prova||document.hidden||Date.now()-ultimoControllo<300000)return;ultimoControllo=Date.now();try{const x=await fetch('versione.txt?'+Date.now(),{cache:'no-store'});if(!x.ok)return;const v=(await x.text()).trim();if(!/^[0-9a-z]{1,12}$/.test(v)||v===VERSIONE||sessionStorage.oicqV===v)return;
   if($('#testo').value||canali.some(c=>c.inCorso)&&msg.some(q=>!q.da&&!fatto(q.su))){ultimoControllo=0;return}sessionStorage.oicqV=v;nota('versione '+v+' disponibile, aggiorno');location.replace(location.pathname+'?v='+v)}catch{}}
 setInterval(aggiorna,60000);
 /* ---------- ingresso ---------- */
