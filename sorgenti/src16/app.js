@@ -2,9 +2,10 @@ import{sonda}from'./sonda.js';
 import {generateSecretKey,getPublicKey,finalizeEvent,verifyEvent} from 'nostr-tools/pure';
 import * as nip44 from 'nostr-tools/nip44';
 import {sha256} from '@noble/hashes/sha2.js';
+import {scryptAsync} from '@noble/hashes/scrypt.js';
 const $=s=>document.querySelector(s),dorme=ms=>new Promise(r=>setTimeout(r,ms)),T=x=>new TextEncoder().encode(x);
 const RELAY=[['oxtr','ws://oxtrdevav64z64yb7x6rjg4ntzqjhedm5b5zjqulugknhzr46ny2qbad.onion'],['gnostr2','ws://gnostr2jnapk72mnagq3cuykfon73temzp77hcbncn4silgt77boruid.onion']];
-const Q0=new URLSearchParams(location.search),VERSIONE='039',KIND=4243,VIVO=24243,GIORNO=86400;
+const Q0=new URLSearchParams(location.search),VERSIONE='040',KIND=4243,VIVO=24243,GIORNO=86400;
 const hex=b=>[...b].map(x=>x.toString(16).padStart(2,'0')).join(''),daHex=h=>Uint8Array.from(h.match(/../g),x=>parseInt(x,16)),H=x=>/^[0-9a-f]{64}$/.test(x);
 let pieno=false; // il telefono non accetta piu' dati: si dice, e non si conferma niente che non sia stato salvato
 let fermo=false; // un'altra finestra ha preso il posto di questa: non scrivere piu' niente
@@ -73,19 +74,25 @@ class Canale{ // un collegamento stabile per relay: riceve in tempo reale e conf
       await this.chiedi('q',{kinds:[KIND],'#t':[io.c],limit:300}); // la mia casella
       this.segue={};this.segui();
       for(;;){const x=await Promise.race([this.w.receive(),rotto]);this.sentito=Date.now();if(fermo){this.pronto=false;this.w.close().catch(()=>{});return}if(!x)throw Error('collegamento chiuso');if(x.type!=='text')continue;let j;try{j=JSON.parse(x.text)}catch{continue}
-        if(j[0]==='EVENT'&&j[2]){const g=this.pagine[j[1]];if(g&&!this.letti.has(j[2].id)){this.letti.add(j[2].id);g.nuovi++;g.old=Math.min(g.old,j[2].created_at)}arriva(j[2],this.n)}
+        if(j[0]==='EVENT'&&j[2]?.kind===COPIA)copiaArriva(j[2],this);
+        else if(j[0]==='EVENT'&&j[2]){const g=this.pagine[j[1]];if(g&&!this.letti.has(j[2].id)){this.letti.add(j[2].id);g.nuovi++;g.old=Math.min(g.old,j[2].created_at)}arriva(j[2],this.n)}
         else if(j[0]==='OK'){this.ok.get(j[1])?.([j[2],j[3]]);this.ok.delete(j[1])}
         else if(j[0]==='CLOSED'&&j[1]==='p')nota(`relay ${this.n}: presenza rifiutata, ${j[2]}`);
         else if(j[0]==='NOTICE')nota(`relay ${this.n} avverte: ${String(j[1]).slice(0,120)}`);
         else if(j[0]==='CLOSED'&&j[1]!=='q')nota(`relay ${this.n}: lettura ${j[1]} rifiutata, ${j[2]}`);
         else if(j[0]==='CLOSED')throw Error('lettura rifiutata: '+j[2]);
-        else if(j[0]==='EOSE'&&j[1]==='q'){att=4000;guasti=0;perche='';this.pronto=true;this.mai=false;if(!mem('collegato')){mem('collegato',1);striscia();prima()}nota(`relay ${this.n}: collegato in ${sec(performance.now()-t)}`);stato();disegna();batti();this.svuota();this.altre('q')}
-        else if(j[0]==='EOSE'){if(j[1]==='p'){chiediBattito=1;batti()}this.altre(j[1])}}}
+        else if(j[0]==='EOSE'&&j[1]==='q'){att=4000;guasti=0;perche='';this.pronto=true;this.mai=false;if(!mem('collegato')){mem('collegato',1);striscia();prima()}nota(`relay ${this.n}: collegato in ${sec(performance.now()-t)}`);stato();disegna();batti();this.svuota();this.altre('q');this.conta=null;this.copie()}
+        else if(j[0]==='EOSE'){if(j[1]==='p'){chiediBattito=1;batti()}if(j[1]==='c')this.copieFine();else this.altre(j[1])}}}
     catch(e){nota(`relay ${this.n}: ${this.pronto?'':'ERRORE '}${/HTTP 404/.test(errore(e))?'non pubblicato nella rete Tor, spento o irraggiungibile':errore(e)}`);if(!canali.some(c=>c!==this&&c.pronto)){if(!/HTTP 404/.test(errore(e))||!perche)perche=breve(errore(e));fase='';di(`Non collegato (${perche}), riprovo…`);if(!this.pronto&&tor_&&!/HTTP 404/.test(errore(e))&&++guasti>=3)rifaiTor()}}
     this.pronto=false;for(const f of this.ok.values())f([false,'collegamento perso']);this.ok.clear();this.w?.close?.().catch(()=>{});stato();await Promise.race([dorme(att),new Promise(r=>this.sveglia=r)])}}
   // Ascolta la presenza dei contatti che mi hanno accettato e le schede dei numeri che sto cercando.
-  segui(){if(!this.w||!this.segue)return;for(const[id,k,tt]of[['p',VIVO,Object.values(gente).filter(g=>g.pr).map(g=>segno(g.pr))],['s',KIND,Object.values(cerco).map(v=>v.t).filter(Boolean)]]){const f=tt.sort().join();if((this.segue[id]||'')===f)continue;this.segue[id]=f;
+  segui(){if(!this.w||!this.segue)return;
+    if(io.cassa){const pk=chiavi(io.cassa).pk,f=pk;if(this.segue.k!==f){this.segue.k=f;this.w.send(JSON.stringify(['REQ','k',{kinds:[COPIA],authors:[pk],since:Math.floor(Math.max(mem('copiaV')||0,mem('sedeV')||0)/1000)}])).catch(()=>{})}}
+    for(const[id,k,tt]of[['p',VIVO,Object.values(gente).filter(g=>g.pr).map(g=>segno(g.pr))],['s',KIND,Object.values(cerco).map(v=>v.t).filter(Boolean)]]){const f=tt.sort().join();if((this.segue[id]||'')===f)continue;this.segue[id]=f;
       this.w.send(JSON.stringify(f?['REQ',id,{kinds:[k],'#t':tt,...(id==='p'?{since:Math.floor(Date.now()/1000)-60}:{limit:100})}]:['CLOSE',id])).catch(()=>{})}}
+  // Una volta al giorno si guarda se le copie, la mia e quelle degli amici, sono ancora sul relay. Quelle sparite si rimettono.
+  copie(){if(!this.pronto||this.conta||Date.now()-(mem('copieT_'+this.n)||0)<72e6)return;const a=custoditi();if(!a.length)return;this.conta={};this.w.send(JSON.stringify(['REQ','c',{kinds:[COPIA],authors:a,limit:500}])).catch(()=>{this.conta=null})}
+  copieFine(){const x=this.conta;this.conta=null;if(!x)return;mem('copiaSu_'+this.n,x);mem('copieT_'+this.n,Date.now());this.w.send(JSON.stringify(['CLOSE','c'])).catch(()=>{});mostraCassa();this.svuota()}
   chiedi(id,f){this.pagine[id]={f,nuovi:0,old:Infinity,giro:0};return this.w.send(JSON.stringify(['REQ',id,f]))}
   // Un relay restituisce al massimo un certo numero di buste: si torna indietro finche' ne escono di nuove.
   altre(id){const g=this.pagine[id];if(!g)return;const base=id[0],vecchia=base+'_';if(id===vecchia)this.w.send(JSON.stringify(['CLOSE',id])).catch(()=>{});delete this.pagine[id];
@@ -119,6 +126,7 @@ function arriva(ev,via){if(!ev||visti.has(ev.id)&&ev.tags.some(t=>t[1]===io.c))r
   let x;try{x=JSON.parse(nip44.decrypt(ev.content,nip44.getConversationKey(daHex(io.s),ev.pubkey)))}catch{return}
   if(!x||!verifyEvent(x)||!x.tags.some(t=>t[0]==='p'&&t[1]===io.k))return;const di=x.pubkey,g=gente[di];if((mem('no')||[]).includes(di))return visto(ev.id);
   if(x.kind===16||x.kind===17){let s;try{s=JSON.parse(x.content)}catch{return visto(ev.id)}if(s.k!==di||!buona(s)||!H(s.pr))return visto(ev.id);scheda(s,x.kind===16,x.created_at);visto(ev.id);return}
+  if(x.kind===19){visto(ev.id);let o;try{o=JSON.parse(x.content)}catch{return}if(g&&H(o.cp)&&custodie[di]!==o.cp&&(custodie[di]||Object.keys(custodie).length<10)){custodie[di]=o.cp;mem('custodie',custodie);nota('custodisco la copia cifrata di '+g.n);RELAY.forEach(z=>mem('copieT_'+z[0],null));canali.forEach(c=>c.copie())}return}
   if(x.kind===18){visto(ev.id);if(g&&!tolti().includes(di))lab(g,x);return}
   if(x.kind!==14&&x.kind!==15)return visto(ev.id);
   if(!g){attesa.push([ev,via]);if(attesa.length>300)attesa.shift();return} // non ancora accettato: resta sul relay e si legge dopo
@@ -171,6 +179,11 @@ function lavori(n){const l=[],k='numero_'+n,pubblica=()=>Math.abs(Date.now()-(me
   for(const y of msg){const g=gente[y.con];if(!g)continue;
     if(!y.da){const serve=()=>!y.letto&&!(Date.now()-(y.su[n]||0)<RINNOVO);if(serve())l.push({id:'m'+y.id,che:'messaggio',serve,ev:()=>imbusta(y.id,()=>perLui(g,interno(y))),fatto(ev){const prima=!fatto(y.su),rinnovo=y.su[n];y.su[n]=ev.created_at*1000;salva();nota(prima?`copia accettata da ${n} dopo ${sec(Date.now()-y.o)}`:rinnovo?'messaggio non ancora consegnato, copia rinnovata su '+n:'altra copia su '+n);disegna()}})}
     else{const serve=()=>daConfermare(y,n);if(serve())l.push({id:'r'+y.id,che:'conferma',serve,ev:()=>imbusta('r'+y.id,()=>perLui(g,finalizeEvent({kind:15,created_at:Math.floor(Date.now()/1000),tags:[['p',g.k],...(y.g?[['g',y.g]]:[])],content:y.id},daHex(io.s)))),fatto(){y.ric[n]=Date.now();salva()}})}}
+  // Copie: la mia va su ogni relay, quelle degli amici dove mancano. Agli amici si dice quale custodire.
+  if(io.cassa){const cp=chiavi(io.cassa).pk;for(const{k}of Object.values(gente)){const G=()=>gente[k],serve=()=>G()?.pr&&!(G().cus?.pk===cp&&Date.now()-(G().cus[n]||0)<3*GIORNO*1000);
+      if(serve()&&mem('copiaV'))l.push({id:'19'+k,che:'custodia',serve,ev:()=>perLui(G(),finalizeEvent({kind:19,created_at:Math.floor(Date.now()/1000),tags:[['p',k]],content:JSON.stringify({cp})},daHex(io.s)),3*GIORNO),fatto(){const g=G();if(g.cus?.pk!==cp)g.cus={pk:cp};g.cus[n]=Date.now();salva()}})}}
+  const mioPk=io.cassa&&chiavi(io.cassa).pk;for(const pk of custoditi()){if(pk!==mioPk&&!mem('copieT_'+n))continue;for(const[d,ev]of Object.entries(scorta[pk]||{})){const serve=()=>((mem('copiaSu_'+n)||{})[pk+d]||0)<ev.created_at&&scorta[pk]?.[d]===ev;
+      if(serve())l.push({id:'c'+pk+d+ev.created_at,che:'copia',serve,ev:()=>ev,fatto(){mem('copiaSu_'+n,{...(mem('copiaSu_'+n)||{}),[pk+d]:ev.created_at});mostraCassa()}})}}
   return l}
 function spedisciTutto(){if(fermo)return;for(const x of attesa.splice(0))if(!visti.has(x[0].id))arriva(...x);for(const c of canali)c.svuota()}
 /* ---------- prova di voce e video su Tor ----------
@@ -218,7 +231,7 @@ $('#labX').onclick=()=>{if(prova&&!prova.fine)return;if(history.state?.chat)hist
 const vivi={},UMORI={si:'In linea',assente:'Assente',occupato:'Occupato',invisibile:'Invisibile'},inLinea=k=>Date.now()-(vivi[k]?.t||0)<150000;let umore=mem('umore')||'si';if(!UMORI[umore])umore='si';
 let ultimo=0,chiediBattito=0;function batti(via){if(fermo||!io?.pr||umore==='invisibile'&&!via)return;if(!via&&Date.now()-ultimo<1500){clearTimeout(batti.t);batti.t=setTimeout(batti,1600);return}ultimo=Date.now();
   const ev=finalizeEvent({kind:VIVO,created_at:Math.floor(Date.now()/1000),tags:[['t',segno(io.pr)]],content:nip44.encrypt(JSON.stringify({s:via===true?'via':umore,...(chiediBattito&&via!==true?{r:1}:{})}),daHex(io.pr))},daHex(io.s));if(via!==true)chiediBattito=0;for(const c of canali)if(c.pronto)c.manda(ev)}
-setInterval(()=>{if(!io||fermo)return;if(!document.hidden){batti();canali.forEach(c=>{c.polso();c.svuota()})}disegna()},60000);
+setInterval(()=>{if(!io||fermo)return;if(!document.hidden){batti();canali.forEach(c=>{c.polso();c.copie();c.svuota()})}disegna()},60000);
 /* ---------- suoni ----------
    Originali, generati qui. Solo a pagina aperta e visibile; con lo stato Occupato si tace. */
 let ac=null;addEventListener('pointerdown',()=>{try{ac??=new AudioContext();if(ac.state==='suspended')ac.resume()}catch{}});
@@ -269,12 +282,12 @@ $('#provaRelay').onclick=async()=>{const b=$('#provaRelay');b.disabled=true;let 
       fatti++;if(r.includes('CONSERVA'))buoni++;nota(`relay ${n}: ${r.length===2?'nostro '+r[0]+' · standard '+r[1]:r[0]}`);conta()}}));nota(`prova dei relay: fine, buoni ${buoni} su ${CANDIDATI.length}`)}
   catch(e){nota('prova dei relay: ERRORE '+errore(e))}
   luce2?.release().catch(()=>{});b.disabled=false;b.textContent=`Fatto: buoni ${buoni}. Ora copia i risultati`};
-$('#apriDiario').onclick=()=>{if(!history.state?.chat)history.pushState({chat:1},'');$('#diario').hidden=false};$('#x').onclick=$('#x2').onclick=$('#x3').onclick=()=>{if(history.state?.chat)history.back();else $('#diario').hidden=$('#nuovo').hidden=$('#rimettiBox').hidden=true};
+$('#apriDiario').onclick=()=>{if(!history.state?.chat)history.pushState({chat:1},'');$('#diario').hidden=false};$('#x').onclick=$('#x2').onclick=$('#x3').onclick=$('#x4').onclick=()=>{if(history.state?.chat)history.back();else $('#diario').hidden=$('#nuovo').hidden=$('#rimettiBox').hidden=$('#cassa').hidden=true};
 $('#aggiungi').onclick=()=>{if(!history.state?.chat)history.pushState({chat:1},'');$('#esito').textContent='';$('#suo').value='';$('#nuovo').hidden=false;$('#suo').focus()};
 $('#cerca').onsubmit=async e=>{e.preventDefault();$('#esito').textContent='Un momento…';const t=await aggiungi($('#suo').value);$('#esito').textContent=t;if(!t)$('#x2').click()};
 const mostraMe=()=>{$('#nome').textContent='Tu: '+io.n;$('#numero').textContent=$('#mioNumero').textContent=io.num||'…'};
 // Il tasto Indietro di Android torna ai contatti invece di chiudere la finestra.
-addEventListener('popstate',()=>{$('#diario').hidden=$('#nuovo').hidden=$('#rimettiBox').hidden=true;if(!prova||prova.fine)$('#lab').hidden=true;aperto=null;disegna()});// Togliere un contatto lo nasconde soltanto qui. Se scrive di nuovo, ricompare.
+addEventListener('popstate',()=>{$('#diario').hidden=$('#nuovo').hidden=$('#rimettiBox').hidden=$('#cassa').hidden=true;if(!prova||prova.fine)$('#lab').hidden=true;aperto=null;disegna()});// Togliere un contatto lo nasconde soltanto qui. Se scrive di nuovo, ricompare.
 $('#togli').onclick=()=>{if(!sicuro){sicuro=1;$('#togli').textContent='Sicuro?';timerTogli=setTimeout(nonSicuro,4000);return}nonSicuro();mem('tolti',[...new Set([...tolti(),aperto])]);nota('contatto tolto dalla lista');$('#indietro').click()};
 $('#indietro').onclick=()=>{if(history.state?.chat)history.back();else{aperto=null;disegna()}};$('#usaQui').onclick=()=>location.reload();
 $('#testo').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&matchMedia('(hover:hover)').matches){e.preventDefault();$('#modulo').requestSubmit()}};
@@ -290,6 +303,62 @@ const chiediIcona=async()=>{const i=invito;if(!i)return;invito=null;try{await i.
 // Installata ma ancora nella scheda del browser: un tocco passa alla finestra dell'app.
 const installata=()=>!!mem('installata')||R.some(x=>x[1]==='icona installata');
 const volpe=/Android/.test(navigator.userAgent)&&/Firefox\//.test(navigator.userAgent);
+/* ---------- numero e password ----------
+   Una copia cifrata di identita', amici e messaggi sta sui relay e sui telefoni degli amici. Si trova e si apre solo con numero e password:
+   da quei due, con un calcolo lento e pesante (scrypt), nascono sia la chiave che cifra sia quella che firma. Nessuno la puo' leggere, e nessuno puo' recuperare la password.
+   Gli eventi sono firmati: un amico puo' rimetterli su un relay che li ha persi, ma non cambiarli. Due scompartimenti a turno: una scrittura interrotta non rovina la copia di prima. */
+const COPIA=30078,netta=x=>x.normalize('NFKC').trim(),scorta={},memoChiavi={};let custodie=mem('custodie')||{};
+const cassaDi=async(num,pw)=>hex(await scryptAsync(T(netta(pw)),T('io ti vedo '+num.replace(/\D/g,'')),{N:2**17,r:8,p:1,dkLen:32,maxmem:2**29}));
+const chiavi=c=>memoChiavi[c]??=(()=>{const sk=sha256(T('itv copia firma '+c));return{sk,pk:getPublicKey(sk),q:sha256(T('itv copia chiave '+c))}})();
+const custoditi=()=>[...(io?.cassa?[chiavi(io.cassa).pk]:[]),...Object.entries(custodie).filter(([k])=>gente[k]&&!tolti().includes(k)).map(x=>x[1])];
+const conserva=pk=>db('readwrite',o=>o.put(JSON.stringify(scorta[pk]),'copia_'+pk)).catch(e=>nota('copia: '+errore(e)));
+const comprimi=async t=>{const b=new Uint8Array(await new Response(new Blob([t]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());let x='';for(let i=0;i<b.length;i+=8192)x+=String.fromCharCode(...b.subarray(i,i+8192));return btoa(x)},espandi=async t=>new Response(new Blob([Uint8Array.from(atob(t),c=>c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+const sede=()=>{let x=mem('sede');if(!x){x=hex(crypto.getRandomValues(new Uint8Array(8)));mem('sede',x)}return x};
+// Chi si ferma lascia al nuovo posto cio' che l'ultima copia non aveva ancora: messaggi e amici aggiunti dopo.
+async function saluta(){const c=chiavi(io.cassa),da=(mem('copiaV')||0)-60000,z={s:sede(),v:Date.now(),gente:perCopia().gente,msg:msg.filter(q=>(q.r||q.o)>da||q.letto>da).slice(-60)};while(JSON.stringify(z).length>45000&&z.msg.length)z.msg.shift();if(JSON.stringify(z).length>45000)z.gente={};
+  const ev=finalizeEvent({kind:COPIA,created_at:Math.floor(Date.now()/1000)+1,tags:[['d','z'],['expiration',String(Math.floor(Date.now()/1000)+30*GIORNO)]],content:nip44.encrypt(JSON.stringify(z),c.q)},c.sk);await Promise.race([dorme(10000),Promise.allSettled(canali.map(x=>x.manda(ev)))])}
+function saluto(ev){if(!io.cassa||ev.pubkey!==chiavi(io.cassa).pk||!verifyEvent(ev))return;let z;try{z=JSON.parse(nip44.decrypt(ev.content,chiavi(io.cassa).q))}catch{return}if(z.s===sede())return;let n=0;for(const q of z.msg||[]){const mio=msg.find(m=>m.id===q.id);if(!mio){msg.push(q);n++}else if(q.letto&&!mio.letto)mio.letto=q.letto}
+  for(const k in z.gente||{})if(!gente[k])gente[k]=z.gente[k];msg.sort((a,b)=>(a.r||a.o)-(b.r||b.o));if(n)nota(`dal posto di prima: ${n} messaggi`);cambiato()}
+function copiaArriva(ev,c){const d=ev.tags?.find(t=>t[0]==='d')?.[1],pk=ev.pubkey;if(d==='z'&&ev.content.length<90000)return saluto(ev);if(!/^[ab]\d{1,2}$/.test(d)||ev.content.length>90000||!custoditi().includes(pk)||!verifyEvent(ev))return;if(c.conta)c.conta[pk+d]=ev.created_at;
+  const mia=io.cassa&&pk===chiavi(io.cassa).pk,s=scorta[pk]??={};if(!s[d]||s[d].created_at<ev.created_at){s[d]=ev;clearTimeout(copiaArriva[pk]);copiaArriva[pk]=setTimeout(()=>conserva(pk),500)}
+  if(mia){try{const z=JSON.parse(nip44.decrypt(ev.content,chiavi(io.cassa).q));if(z.s!==sede()&&z.v>(mem('sedeV')||0)&&z.v>(mem('copiaV')||0))altrove()}catch{}}}
+// Lo stesso numero in un solo posto alla volta, come ICQ: chi entra per ultimo resta.
+let uscendo=false;async function altrove(){if(uscendo)return;uscendo=true;nota('entrato da un altro telefono o browser: qui mi fermo');mem('altrove',1);mostraAltrove();try{await saluta()}catch(e){nota('saluto: '+errore(e))}ferma()}
+function mostraAltrove(){for(const x of['#dentro','#ingresso','#rimettiBox','#diario','#lab','#nuovo','#cassa'])$(x).hidden=true;$('#altrove').hidden=false}
+$('#tornaQui').onclick=()=>{localStorage.oicq15_altrove='2';location.reload()};
+const perCopia=()=>{const d=Object.fromEntries(PORTA.map(k=>[k,mem(k)]));d.gente=Object.fromEntries(Object.entries(d.gente||{}).map(([k,g])=>{const{chi,risp,cus,...x}=g;return[k,x]}));delete d.bozze;d.msg=(d.msg||[]).slice(-300);while(JSON.stringify(d.msg).length>200000)d.msg=d.msg.slice(20);return d};
+const impronta=x=>hex(sha256(T(JSON.stringify(x)))).slice(0,16);
+let copiando=false;async function fotografa(subito){if(!io?.cassa||fermo||uscendo||copiando)return;const d=perCopia(),{msg:_,...base}=d,ib=impronta(base),it=impronta(d),u=mem('copiaI')||{};if(it===u.it&&!subito)return;if(ib===u.ib&&!subito&&Date.now()-(mem('copiaV')||0)<300000&&!document.hidden)return;copiando=true;
+  try{const c=chiavi(io.cassa),t=await comprimi(JSON.stringify(d)),n=Math.ceil(t.length/30000),a=u.slot==='a'?'b':'a',v=Math.max(Date.now(),(mem('copiaV')||0)+1),s=scorta[c.pk]??={};if(n>60)throw Error('troppo grande');
+    for(let i=0;i<n;i++){const x=a+i;s[x]=finalizeEvent({kind:COPIA,created_at:Math.max(Math.floor(v/1000),(s[x]?.created_at||0)+1),tags:[['d',x],['expiration',String(Math.floor(v/1000)+365*GIORNO)]],content:nip44.encrypt(JSON.stringify({v,i,n,s:sede(),d:t.slice(i*30000,i*30000+30000)}),c.q)},c.sk)}
+    for(const x of Object.keys(s))if(x[0]===a&&+x.slice(1)>=n)delete s[x];if(fermo)return;mem('copiaV',v);mem('copiaI',{ib,it,slot:a,n});await conserva(c.pk);nota(`copia nella rete: ${n} ${n===1?'busta':'buste'}`);spedisciTutto()}catch(e){nota('copia: '+errore(e))}finally{copiando=false;mostraCassa()}}
+setInterval(()=>fotografa(),(+Q0.get("copiaogni")||20)*1000);document.addEventListener("visibilitychange",()=>{if(document.hidden)fotografa()});
+async function caricaScorte(){for(const pk of custoditi())try{const t=await db('readonly',o=>o.get('copia_'+pk));if(t)scorta[pk]={...JSON.parse(t),...scorta[pk]}}catch{}}
+// Dagli eventi trovati, la copia completa piu' recente.
+async function componi(evs,cassa){const c=chiavi(cassa),g={};for(const ev of evs){if(ev.pubkey!==c.pk||!verifyEvent(ev))continue;try{const z=JSON.parse(nip44.decrypt(ev.content,c.q));(g[z.v]??={n:z.n,p:{}}).p[z.i]=z.d}catch{}}
+  for(const v of Object.keys(g).map(Number).sort((a,b)=>b-a)){const x=g[v];if(Object.keys(x.p).length!==x.n)continue;try{return{v,d:JSON.parse(await espandi(Array.from({length:x.n},(_,i)=>x.p[i]).join('')))}}catch(e){nota('copia illeggibile: '+errore(e))}}return null}
+async function leggiRelay(filtro,ev_){let ok=0;await Promise.allSettled(RELAY.map(async([nome,u])=>{try{const w=await(await tor()).connectWebSocket(u,{timeoutMs:60000});await w.send(JSON.stringify(['REQ','a',filtro]));for(;;){const x=await entro(w.receive(),40000,'lettura');if(!x)break;if(x.type!=='text')continue;const j=JSON.parse(x.text);if(j[0]==='EVENT')ev_(j[2]);else if(j[0]==='EOSE'){ok++;break}else if(j[0]==='CLOSED')break}w.close().catch(()=>{})}catch(e){nota('lettura da '+nome+': '+errore(e))}}));return ok}
+const attesa_=(testo,dico)=>{const t0=Date.now(),f=()=>dico(`${testo}\nResta su questa pagina: può volerci un minuto. ${Math.round((Date.now()-t0)/1000)} s`);f();const o=setInterval(f,1000);return()=>clearInterval(o)};
+// Prende il posto di quello che c'e' qui. Se qui c'era un'altra persona, si chiede e si conserva.
+function adotta(d,da,extra,dico){if(!H(d?.io?.s)||!H(d.io.k))throw Error('dati non validi');const prendi=()=>{if(io&&io.k!==d.io.k)localStorage.oicq15_prima=JSON.stringify(Object.fromEntries(PORTA.map(k=>[k,mem(k)])));if(io&&io.k===d.io.k){d.gente={...gente,...d.gente};d.msg=[...msg.filter(q=>!d.msg.some(z=>z.id===q.id)),...d.msg]}
+    for(const k of PORTA)if(d[k]!=null&&!mem(k,d[k]))throw Error('memoria piena');for(const[r_]of RELAY){mem('numero_'+r_,null);mem('copiaSu_'+r_,null);mem('copieT_'+r_,null)}mem('unito',1);mem('schema',2);mem('niente',null);mem('sede',null);for(const k in extra)mem(k,extra[k]);delete localStorage.oicq15_altrove;delete localStorage.oicq15_passato;nota('arrivato '+da+': '+d.io.n);location.replace(location.pathname)};
+  if(io&&io.k!==d.io.k){dico(`Qui c’è già «${io.n}», ${io.num||''}. Vuoi usare al suo posto «${d.io.n}», ${d.io.num||''}?`);$('#arrivoSi').hidden=false;$('#arrivoSi').textContent='Usa '+d.io.n;$('#arrivoNo').textContent='Tieni '+io.n;$('#arrivoSi').onclick=prendi}else prendi()}
+async function rientra(cassa,num){const dico=t=>$('#arrivoTesto').textContent=t;$('#ingresso').hidden=$('#altrove').hidden=true;$('#arrivo').hidden=false;$('#arrivoSi').hidden=true;$('#arrivoNo').textContent='Annulla';$('#arrivoNo').onclick=()=>location.replace(location.pathname);accendi();let via=attesa_('Cerco i tuoi dati nella rete.',dico);
+  try{cassa=typeof cassa==='function'?await cassa():cassa;const evs=[];let ok=0;for(let i=0;i<4&&!ok;i++){if(i)await dorme(3000);ok=await leggiRelay({kinds:[COPIA],authors:[chiavi(cassa).pk],limit:200},e=>evs.push(e))}if(!ok)throw Error('la rete non risponde');
+    const x=await componi(evs,cassa);via();if(!x)throw Error(num?'con questo numero e questa password non trovo niente':'la copia non c’è più');x.d.io.cassa=cassa;adotta(x.d,'dalla rete',{sedeV:x.v,copiaV:x.v,copiaI:null},dico)}
+  catch(e){via();nota('rientro: '+errore(e));dico(`Non ci sono riuscito: ${errore(e)}.${num?'\nControlla numero e password. Se sono giusti, riprova quando un tuo amico ha Io Ti Vedo aperto: il suo telefono custodisce una copia.':''}`);$('#arrivoNo').textContent='Indietro'}}
+const debole=(pw,num)=>{const x=netta(pw);if(x.length<10)return'Almeno 10 caratteri.';if(/^\d+$/.test(x)||new Set(x.toLowerCase()).size<6)return'Troppo facile da indovinare: usa più parole.';if(x.toLowerCase().includes(io.n.toLowerCase())&&x.length<io.n.length+8||x.replace(/\D/g,'')===num.replace(/\D/g,''))return'Non usare il tuo nome o il tuo numero.';return''};
+const proponi=()=>{const c='bcdfglmnprstvz',v='aeiou',b=crypto.getRandomValues(new Uint32Array(16));let x='';for(let i=0;i<16;i++){x+=i%2?v[b[i]%5]:c[b[i]%14];if(i%4===3&&i<15)x+='-'}return x};
+function mostraCassa(){if($('#cassa').hidden)return;const c=io?.cassa,k=c&&chiavi(c).pk,u=mem('copiaI'),s=c&&scorta[k]||{},eventi=Object.entries(s).filter(([d])=>u&&d[0]===u.slot),su=u?RELAY.filter(([n])=>{const h=mem('copiaSu_'+n)||{};return eventi.length>=u.n&&eventi.every(([d,e])=>(h[k+d]||0)>=e.created_at)}).length:0,am=Object.values(gente).filter(g=>g.cus?.pk===k).length;
+  $('#pwStato').textContent=!c?'':su?`Copia al sicuro su ${su} relay${am?`, affidata anche a ${am} ${am===1?'amico':'amici'}`:''}. Ultima: ${ora(mem('copiaV'))}.`:'Sto mettendo la copia nella rete…'}
+const cassaApri=()=>{$('#diario').hidden=true;$('#cassa').hidden=false;if(!history.state?.chat)history.pushState({chat:1},'');$('#pwNumero').value=io.num||'';$('#pw').value='';$('#pwEsito').textContent='';$('#pwTesto').textContent=io.cassa?'La password c’è già. Per cambiarla scrivine una nuova.':'Con il tuo numero e una password ritrovi nome, amici e messaggi da qualunque telefono o browser.';mostraCassa()};
+$('#pwApri').onclick=$('#mettiPw').onclick=cassaApri;$('#nientePw').onclick=()=>{mem('nientePw',Date.now());striscia()};$('#pwProponi').onclick=()=>{$('#pw').value=proponi();$('#pw').type='text';$('#pwEsito').textContent='Scrivila su un foglio prima di toccare «Salva».'};$('#pwMostra').onclick=()=>{$('#pw').type=$('#pw').type==='text'?'password':'text'};
+$('#pwForm').onsubmit=async e=>{e.preventDefault();const pw=$('#pw').value,no=io.num?debole(pw,io.num):'Il numero non è ancora pronto: riprova fra poco.';if(no){$('#pwEsito').textContent=no;return}const b=$('#pwSalva');b.disabled=true;$('#pwEsito').textContent='Un momento…';await dorme(50);
+  try{const vecchia=io.cassa,x=await cassaDi(io.num,pw);if(vecchia&&vecchia!==x){const c=chiavi(vecchia),s=scorta[c.pk]||{};for(const d of Object.keys(s)){const ev=finalizeEvent({kind:COPIA,created_at:Math.floor(Date.now()/1000)+1,tags:[['d',d]],content:nip44.encrypt('vuoto',c.q)},c.sk);for(const k of canali)k.manda(ev)}delete scorta[c.pk];db('readwrite',o=>o.delete('copia_'+c.pk)).catch(()=>{});for(const[n]of RELAY)mem('copiaSu_'+n,null)}
+    io.cassa=x;mem('io',io);mem('copiaI',null);for(const g of Object.values(gente))delete g.cus;salva();canali.forEach(c=>c.segui());$('#pwEsito').textContent='Password salvata. Se la dimentichi nessuno può recuperarla: tienila scritta.';$('#pw').value='';$('#pw').type='password';nota(vecchia?'password cambiata':'password messa');striscia();await fotografa(true)}catch(e){$('#pwEsito').textContent=errore(e)}finally{b.disabled=false}};
+$('#hoNumero').onclick=()=>{$('#entra').hidden=true;$('#rientra').hidden=false;$('#rNumero').focus()};$('#rNo').onclick=()=>{$('#rientra').hidden=true;$('#entra').hidden=false};
+$('#rientra').onsubmit=e=>{e.preventDefault();const n=$('#rNumero').value.replace(/\D/g,''),pw=$('#rPw').value;if(n.length!==9){$('#rEsito').textContent='Il numero ha 9 cifre.';return}rientra(()=>dorme(100).then(()=>cassaDi(n,pw)),n)};
+
 /* ---------- da Firefox a Chrome ----------
    I due browser non si vedono fra loro. I dati passano dal relay, cifrati con una chiave usata una volta sola e scaduti dopo mezz'ora; la chiave va a Chrome
    nella parte dell'indirizzo dopo il cancelletto, che non arriva a nessun sito. Dopo il passaggio Firefox si ferma: la stessa persona non sta in due posti. */
@@ -302,20 +371,14 @@ let passando=false;async function passaAChrome(){if(passando)return;passando=tru
     nota(`passaggio a Chrome: ${n} buste`);mem('passato',{K,t:Date.now()});ferma();mostraPassato();versoChrome(K)}catch(e){nota('passaggio a Chrome: '+errore(e));dico('Non ci sono riuscito: '+errore(e)+'.')}finally{passando=false;b.forEach(x=>x.disabled=false)}}
 function ferma(){fermo=true;tor_?.then(c=>c.close()).catch(()=>{});for(const c of canali){c.pronto=false;c.sveglia?.()}}
 function mostraPassato(){for(const x of['#dentro','#ingresso','#rimettiBox','#diario','#lab','#nuovo'])$(x).hidden=true;const p=JSON.parse(localStorage.oicq15_passato||'null'),vivo=p&&Date.now()-p.t<1500000;$('#passato').hidden=false;$('#passatoTesto').textContent=vivo?'Se Chrome non si è aperto da solo, tocca il tasto. Lì aspetta «Sei collegato» e tocca «Installa»: l’icona è fatta.':'Io Ti Vedo ora sta in Chrome, con i tuoi amici e i tuoi messaggi.';$('#passaOra').onclick=()=>versoChrome(vivo?p.K:'')}
-$('#resta').onclick=()=>{delete localStorage.oicq15_passato;location.reload()};$('#vaiChrome').hidden=!volpe;$('#daFirefox').hidden=volpe||!/Android/.test(navigator.userAgent);$('#vaiChrome').onclick=()=>versoChrome('');
+$('#resta').onclick=()=>{delete localStorage.oicq15_passato;location.reload()};$('#vaiChrome').hidden=!volpe;$('#vaiChrome').onclick=()=>versoChrome('');
 // In Chrome: si leggono le buste e si riparte da quei dati.
-async function arrivo(K){const dico=t=>$('#arrivoTesto').textContent=t;$('#ingresso').hidden=true;$('#arrivo').hidden=false;accendi();const t0=Date.now(),pezzi={};let n=0;$('#arrivoNo').onclick=()=>location.replace(location.pathname);
-  const o=setInterval(()=>dico(`Porto qui nome, numero, amici e messaggi.\nResta su questa pagina: può volerci un minuto. ${Math.round((Date.now()-t0)/1000)} s`),1000);
-  try{for(;;){for(const[nome,u]of RELAY)try{const w=await(await tor()).connectWebSocket(u,{timeoutMs:60000});await w.send(JSON.stringify(['REQ','a',{kinds:[KIND],'#t':[tagPassa(K)],limit:200}]));
-          for(;;){const x=await entro(w.receive(),30000,'lettura');if(!x)break;if(x.type!=='text')continue;const j=JSON.parse(x.text);if(j[0]==='EVENT'&&verifyEvent(j[2])){try{const z=JSON.parse(nip44.decrypt(j[2].content,daHex(K)));n=z.n;pezzi[z.i]=z.d}catch{}}else if(j[0]==='EOSE'||j[0]==='CLOSED')break}w.close().catch(()=>{});if(n&&Object.keys(pezzi).length===n)break}catch(e){nota('arrivo da Firefox, '+nome+': '+errore(e))}
-      if(n&&Object.keys(pezzi).length===n)break;if(Date.now()-t0>300000)throw Error('non trovo i dati');await dorme(3000)}
-    clearInterval(o);const d=JSON.parse(Array.from({length:n},(_,i)=>pezzi[i]).join(''));if(!H(d.io?.s)||!H(d.io?.k))throw Error('dati non validi');
-    const prendi=()=>{const mie=PORTA.map(k=>[k,mem(k)]);if(io&&io.k!==d.io.k)localStorage.oicq15_prima=JSON.stringify(Object.fromEntries(mie));if(io&&io.k===d.io.k){d.gente={...gente,...d.gente};d.msg=[...msg.filter(q=>!d.msg.some(z=>z.id===q.id)),...d.msg]}
-      for(const k of PORTA)if(d[k]!=null&&!mem(k,d[k]))throw Error('memoria piena');for(const[r_]of RELAY)mem('numero_'+r_,null);mem('unito',1);mem('schema',2);mem('niente',null);nota('arrivato da Firefox: '+d.io.n);location.replace(location.pathname)};
-    if(io&&io.k!==d.io.k){dico(`In Chrome c’è già «${io.n}», ${io.num||''}. Vuoi usare al suo posto «${d.io.n}», ${d.io.num||''}, che viene da Firefox?`);$('#arrivoSi').hidden=false;$('#arrivoSi').textContent='Usa '+d.io.n+' da Firefox';$('#arrivoNo').textContent='Tieni quello di Chrome';$('#arrivoSi').onclick=prendi}else prendi()}
-  catch(e){clearInterval(o);nota('arrivo da Firefox: '+errore(e));dico('Non ci sono riuscito: '+errore(e)+'. Torna in Firefox e tocca «Resto in Firefox»: lì c’è ancora tutto.');$('#arrivoNo').textContent='Continua in Chrome'}}
+async function arrivo(K){const dico=t=>$('#arrivoTesto').textContent=t;$('#ingresso').hidden=true;$('#arrivo').hidden=false;accendi();const t0=Date.now(),pezzi={};let n=0;$('#arrivoNo').onclick=()=>location.replace(location.pathname);const via=attesa_('Porto qui nome, numero, amici e messaggi.',dico),tutto=()=>n&&Object.keys(pezzi).length===n;
+  try{while(!tutto()){await leggiRelay({kinds:[KIND],'#t':[tagPassa(K)],limit:200},ev=>{if(!verifyEvent(ev))return;try{const z=JSON.parse(nip44.decrypt(ev.content,daHex(K)));n=z.n;pezzi[z.i]=z.d}catch{}});if(tutto())break;if(Date.now()-t0>300000)throw Error('non trovo i dati');await dorme(3000)}
+    via();adotta(JSON.parse(Array.from({length:n},(_,i)=>pezzi[i]).join('')),'da Firefox',{copiaI:null,sedeV:Date.now()},dico)}
+  catch(e){via();nota('arrivo da Firefox: '+errore(e));dico('Non ci sono riuscito: '+errore(e)+'. Torna in Firefox e tocca «Resto in Firefox»: lì c’è ancora tutto.');$('#arrivoNo').textContent='Continua in Chrome'}}
 function apriApp(){nota('passo alla finestra di Io Ti Vedo');location.href='intent://'+location.host+location.pathname+'#Intent;scheme=https;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end'}
-function striscia(){pannello();if(!mem('collegato')){$('#icona').hidden=true;return} // prima il collegamento: uscire dalla pagina adesso lo farebbe ripartire da zero
+function striscia(){pannello();$('#avvisoPw').hidden=!mem('collegato')||!io||!!io.cassa||Date.now()-(mem('nientePw')||0)<3*GIORNO*1000;if(!mem('collegato')){$('#icona').hidden=true;return} // prima il collegamento: uscire dalla pagina adesso lo farebbe ripartire da zero
   if((installata()||zitto)&&!comeApp()&&io&&!mem('niente')){$('#icona').hidden=false;$('#mettiIcona').hidden=false;$('#mettiIcona').textContent='Apri';$('#iconaTesto').textContent=messa?'Icona creata: cercala in fondo alle altre app':'È già fra le tue app, di solito in fondo';return}$('#mettiIcona').textContent='Installa';const f=/Android/.test(navigator.userAgent)&&/Firefox\//.test(navigator.userAgent),no=comeApp()||mem('niente')||!io;$('#icona').hidden=no||!(invito||f);$('#mettiIcona').hidden=!invito&&!f;if(f&&!invito)$('#mettiIcona').textContent='Metti l’icona';$('#iconaTesto').textContent=invito?'Tienila tra le tue app':'Vuoi l’icona di Io Ti Vedo?'}
 // Rimettere l'icona: una pagina non puo' togliere un'app da Android. Si spiega come fare, e al ritorno si propone subito quella nuova.
 // Provato in Chromium: non propone di installare solo quando l'app c'e' gia'. Allora si offre di aprirla, e aprendola l'icona prende l'indirizzo nuovo.
@@ -345,7 +408,7 @@ if(history.state||location.search)history.replaceState(null,'',location.pathname
 (async()=>{
   // Funziona la finestra che si sta guardando: tornando davanti riprende il posto da sola. Una scheda nascosta non lo prende mai.
   if(document.hidden)await new Promise(r=>document.addEventListener('visibilitychange',function f(){if(!document.hidden){document.removeEventListener('visibilitychange',f);r()}}));
-  const riprendi=()=>{if(fermo&&!document.hidden&&$('#passato').hidden)location.reload()};document.addEventListener('visibilitychange',riprendi);addEventListener('focus',riprendi);addEventListener('pageshow',e=>{if(e.persisted)riprendi()});
+  const riprendi=()=>{if(fermo&&!document.hidden&&$('#passato').hidden&&$('#altrove').hidden)location.reload()};document.addEventListener('visibilitychange',riprendi);addEventListener('focus',riprendi);addEventListener('pageshow',e=>{if(e.persisted)riprendi()});
   if(navigator.locks)await new Promise(ok=>{navigator.locks.request('oicq15',{steal:true},()=>{ok();return new Promise(()=>{})}).catch(()=>{fermo=true;$('#dentro').hidden=true;$('#ingresso').hidden=true;$('#doppia').hidden=false;tor_?.then(c=>c.close()).catch(()=>{});for(const c of canali){c.pronto=false;c.sveglia?.()}})});
   io=mem('io');gente=mem('gente')||{};msg=leggiMsg();cerco=mem('cerco')||{};chiede=mem('chiede')||{};Object.assign(bozze,mem('bozze')||{});
-  await ripulisci();if(PASSA)return arrivo(PASSA);if(mem('passato')){ferma();mostraPassato();return}if(io)parti()})();
+  await ripulisci();if(PASSA)return arrivo(PASSA);if(localStorage.oicq15_altrove==='2'&&io?.cassa){rientra(io.cassa);return}if(mem('altrove')&&io){ferma();mostraAltrove();return}await caricaScorte();if(mem('passato')){ferma();mostraPassato();return}if(io)parti()})();
