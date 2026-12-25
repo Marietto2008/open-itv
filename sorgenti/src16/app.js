@@ -1,4 +1,5 @@
 import{sonda}from'./sonda.js';
+import elencoComuni from'./comuni.txt';
 import{chiamata as avviaMedia,puoChiamare}from'./chiamata.js';
 import {generateSecretKey,getPublicKey,finalizeEvent,verifyEvent} from 'nostr-tools/pure';
 import * as nip44 from 'nostr-tools/nip44';
@@ -6,7 +7,7 @@ import {sha256} from '@noble/hashes/sha2.js';
 import {scryptAsync} from '@noble/hashes/scrypt.js';
 const $=s=>document.querySelector(s),dorme=ms=>new Promise(r=>setTimeout(r,ms)),T=x=>new TextEncoder().encode(x);
 const BASE=[['oxtr','ws://oxtrdevav64z64yb7x6rjg4ntzqjhedm5b5zjqulugknhzr46ny2qbad.onion'],['gnostr2','ws://gnostr2jnapk72mnagq3cuykfon73temzp77hcbncn4silgt77boruid.onion']];
-const Q0=new URLSearchParams(location.search),VERSIONE='047',KIND=4243,VIVO=24243,GIORNO=86400;
+const Q0=new URLSearchParams(location.search),VERSIONE='048',KIND=4243,VIVO=24243,GIORNO=86400;
 const hex=b=>[...b].map(x=>x.toString(16).padStart(2,'0')).join(''),daHex=h=>Uint8Array.from(h.match(/../g),x=>parseInt(x,16)),H=x=>/^[0-9a-f]{64}$/.test(x);
 let pieno=false; // il telefono non accetta piu' dati: si dice, e non si conferma niente che non sia stato salvato
 let fermo=false; // un'altra finestra ha preso il posto di questa: non scrivere piu' niente
@@ -91,8 +92,8 @@ class Canale{ // un collegamento stabile per relay: riceve in tempo reale e conf
   // Ascolta la presenza dei contatti che mi hanno accettato e le schede dei numeri che sto cercando.
   segui(){if(!this.w||!this.segue)return;
     if(io.cassa){const pk=chiavi(io.cassa).pk,f=pk;if(this.segue.k!==f){this.segue.k=f;this.w.send(JSON.stringify(['REQ','k',{kinds:[COPIA],authors:[pk],since:Math.floor(Math.max(mem('copiaV')||0,mem('sedeV')||0)/1000)}])).catch(()=>{})}}
-    for(const[id,k,tt]of[['p',VIVO,Object.values(gente).filter(g=>g.pr).map(g=>segno(g.pr))],['s',KIND,Object.values(cerco).map(v=>v.t).filter(Boolean)]]){const f=tt.sort().join();if((this.segue[id]||'')===f)continue;this.segue[id]=f;
-      this.w.send(JSON.stringify(f?['REQ',id,{kinds:[k],'#t':tt,...(id==='p'?{since:Math.floor(Date.now()/1000)-60}:{limit:100})}]:['CLOSE',id])).catch(()=>{})}}
+    for(const[id,k,tt]of[['p',VIVO,Object.values(gente).filter(g=>g.pr).map(g=>segno(g.pr))],['s',KIND,Object.values(cerco).map(v=>v.t).filter(Boolean)],['v',VIVO,visibile()?[segnoV('domanda',visibile().c)]:[]],['w',VIVO,cercaIn&&!$('#vicini').hidden?intorno(cercaIn.c).map(c=>segnoV('scheda',c)):[]]]){const f=tt.sort().join();if((this.segue[id]||'')===f)continue;this.segue[id]=f;
+      this.w.send(JSON.stringify(f?['REQ',id,{kinds:[k],'#t':tt,...(id!=='s'?{since:Math.floor(Date.now()/1000)-60}:{limit:100})}]:['CLOSE',id])).catch(()=>{})}}
   // Una volta al giorno si guarda se le copie, la mia e quelle degli amici, sono ancora sul relay. Quelle sparite si rimettono.
   copie(){if((mem('relayNoCopie')||[]).includes(this.n)||!this.pronto||this.conta||Date.now()-(mem('copieT_'+this.n)||0)<72e6)return;const a=custoditi();if(!a.length)return;this.conta={};this.w.send(JSON.stringify(['REQ','c',{kinds:[COPIA],authors:a,limit:500}])).catch(()=>{this.conta=null})}
   copieFine(){const x=this.conta;this.conta=null;if(!x)return;mem('copiaSu_'+this.n,x);mem('copieT_'+this.n,Date.now());this.w.send(JSON.stringify(['CLOSE','c'])).catch(()=>{});mostraCassa();this.svuota()}
@@ -120,6 +121,7 @@ const perLui=(g,interno,dura)=>{const e=generateSecretKey();return busta(g.c,JSO
 const visti=new Set(mem('visti')||[]);const visto=id=>{visti.add(id);mem('visti',[...visti].slice(-1500))};
 function arriva(ev,via){if(!ev||visti.has(ev.id)&&ev.tags.some(t=>t[1]===io.c))return;if(!verifyEvent(ev))return;
   const tag=ev.tags.find(t=>t[0]==='t')?.[1];
+  if(ev.kind===VIVO&&arrivaVicino(ev,tag))return;
   if(ev.kind===VIVO){const g=gente[ev.pubkey];if(!g?.pr||tag!==segno(g.pr)||Math.abs(Date.now()/1000-ev.created_at)>300)return;let s;try{s=JSON.parse(nip44.decrypt(ev.content,daHex(g.pr)))}catch{return}
     if(s.r&&Math.abs(Date.now()/1000-ev.created_at)<60)setTimeout(batti,200); // si e' messo in ascolto adesso
     const v=vivi[g.k];if(v&&(v.c>ev.created_at||v.c===ev.created_at&&v.s===s.s))return;const nuovo=!inLinea(g.k);
@@ -320,6 +322,47 @@ $('#callMuto').onclick=()=>{const p=chiamata;p.muto=!p.muto;p.media?.muto(p.muto
 $('#callCam').onclick=async()=>{const p=chiamata,b=$('#callCam');b.disabled=true;p.avviso='';if(p.cam){spegniCam(p,true);vistaCall()}else await provaCam(p);b.disabled=false};
 $('#callGira').onclick=async()=>{const p=chiamata,b=$('#callGira'),v=p.verso==='user'?'environment':'user';b.disabled=true;p.cam?.getTracks().forEach(t=>t.stop());await provaCam(p,v);if(p.cam&&p.cam.getVideoTracks()[0].readyState==='ended')await provaCam(p,v==='user'?'environment':'user');b.disabled=false};
 addEventListener('popstate',()=>{if(inChiamata())history.pushState({chat:1,call:1},'')});addEventListener('pagehide',()=>{if(inChiamata())fineCall(chiamata,'Pagina chiusa.')});
+/* ---------- persone vicine ----------
+   Le citta' le scrive la persona: quella dove cerca e, se vuole essere trovata, la propria. Niente GPS, nessun permesso. L'elenco dei comuni sta dentro la pagina: cercarli non dice niente a nessuno.
+   Nessuno trasmette da solo. Chi cerca chiede «chi c'e'?» al riquadro della citta' (circa 28 km) e agli otto intorno, e risponde solo chi ha scelto di farsi trovare ed e' collegato.
+   Domande e risposte sono eventi effimeri con chiavi usa e getta: il relay non li conserva. Ma le citta' si possono provare tutte: chi si fa trovare va considerato pubblico. */
+const visibile=()=>io&&mem('vicino')||null,riquadro=(la,lo)=>Math.floor((la+90)/.25)+':'+(Math.floor((lo+180)/.36)%1000);
+function intorno(c){const[a,b]=c.split(':').map(Number),l=[];for(const i of[0,-1,1])for(const j of[0,-1,1])if(a+i>=0&&a+i<720)l.push((a+i)+':'+(b+j+1000)%1000);return l}
+const liscia=t=>t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();let comuni_;
+const comuni=()=>comuni_??=new Map(elencoComuni.trim().split('\n').map(r=>{const[q,n,p,la,lo]=r.split('|');return[q,{q,n,p,la:la/100,lo:lo/100,l:liscia(n),c:riquadro(la/100,lo/100)}]})),nomeC=x=>`${x.n} (${x.p})`;
+const lontano=(a,b)=>Math.round(Math.hypot((a.la-b.la)*111.2,(a.lo-b.lo)*111.2*Math.cos((a.la+b.la)/114.6)));
+// Esatto prima, poi chi comincia cosi', poi chi lo contiene. L'elenco e' gia' in ordine di abitanti.
+function trovaComuni(t){let v=liscia(t),sig=t.match(/\(([a-z]{2})\)\s*$/i)?.[1].toUpperCase();if(sig)v=liscia(t.replace(/\([a-z]{2}\)\s*$/i,''));if(v.length<2)return[];const l=[...comuni().values()].filter(x=>!sig||x.p===sig),e=l.filter(x=>x.l===v),i=l.filter(x=>x.l!==v&&x.l.startsWith(v)),pp=v.split(' '),d=l.filter(x=>!x.l.startsWith(v)&&pp.every(y=>x.l.split(' ').some(z=>z.startsWith(y))));return Object.assign([...e,...i,...d].slice(0,6),{esatti:e.length})}
+const segnoV=(che,c)=>hex(sha256(T('itv vicini '+che+' '+c))).slice(0,32),chiaveV=c=>sha256(T('itv vicini chiave '+c)),ascolta=()=>canali.forEach(c=>c.segui());
+const vicini=new Map(),andati=new Map();let cercaIn=null,modoV='cerca',scelto=null,rispostoV=0,rispondeV=0,cercoV=0,dicoV='',mieDomande=new Set();
+function nonVisibile(){if(visibile())rispostaV(true);mem('vicino',null);clearTimeout(rispondeV);rispondeV=0;ascolta();nota('persone vicine: non più visibile');disegna()}
+function chiCe(){if(!cercaIn||fermo||document.hidden||$('#vicini').hidden)return;const ev=finalizeEvent({kind:VIVO,created_at:Math.floor(Date.now()/1000),tags:intorno(cercaIn.c).map(c=>['t',segnoV('domanda',c)]),content:''},generateSecretKey());mieDomande.add(ev.pubkey);if(mieDomande.size>50)mieDomande=new Set([ev.pubkey]);cercoV||=Date.now();for(const c of canali)if(c.pronto)c.manda(ev)}
+function rispostaV(via){rispondeV=0;const v=visibile();if(!v||fermo||umore==='invisibile'&&via!==true||!io.num)return;rispostoV=Date.now();const t=Math.floor(Date.now()/1000),interno=finalizeEvent({kind:22,created_at:t,tags:[['v',v.c]],content:JSON.stringify({n:io.n,num:io.num,q:v.q,s:via===true?'via':umore})},daHex(io.s)),ev=finalizeEvent({kind:VIVO,created_at:t,tags:[['t',segnoV('scheda',v.c)]],content:nip44.encrypt(JSON.stringify(interno),chiaveV(v.c))},generateSecretKey());for(const c of canali)if(c.pronto)c.manda(ev)}
+function arrivaVicino(ev,tag){const v=visibile(),adesso=Date.now()/1000;if(v&&ev.tags.some(t=>t[1]===segnoV('domanda',v.c))){if(!mieDomande.has(ev.pubkey)&&Math.abs(adesso-ev.created_at)<150&&!rispondeV)rispondeV=setTimeout(()=>rispostaV(),Math.max(300+Math.random()*1200,15000-(Date.now()-rispostoV)));return true}
+  if(!cercaIn)return false;const c=intorno(cercaIn.c).find(c=>segnoV('scheda',c)===tag);if(!c)return false;try{const x=JSON.parse(nip44.decrypt(ev.content,chiaveV(c)));if(x.kind!==22||x.pubkey===io.k||Math.abs(adesso-x.created_at)>150||!verifyEvent(x)||x.tags[0]?.[1]!==c||(mem('no')||[]).includes(x.pubkey)||(mem('nascosti')||[]).includes(x.pubkey))return true;
+    const o=JSON.parse(x.content);if(x.created_at<=(andati.get(x.pubkey)||0))return true;if(o.s==='via'){andati.set(x.pubkey,x.created_at);vicini.delete(x.pubkey);vistaVicini();return true}
+    const q=comuni().get(o.q);if(!q||q.c!==c||typeof o.n!=='string'||!o.n.trim()||!/^\d{3}-\d{3}-\d{3}$/.test(o.num)||vicini.size>=100&&!vicini.has(x.pubkey))return true;const km=q.q===cercaIn.q?0:Math.max(1,lontano(q,cercaIn));if(km>25)return true;
+    vicini.set(x.pubkey,{k:x.pubkey,n:o.n.trim().slice(0,30),num:o.num,s:UMORI[o.s]?o.s:'si',dove:nomeC(q),km,t:Date.now(),che:vicini.get(x.pubkey)?.che});vistaVicini()}catch{}return true}
+function proponiCitta(){const t=$('#citta').value,l=scelto&&nomeC(scelto)===t?[]:trovaComuni(t);$('#cittaElenco').replaceChildren(...l.map(x=>{const b=nodo('button',nomeC(x));b.type='button';b.onclick=()=>{scelto=x;$('#citta').value=nomeC(x);$('#cittaElenco').replaceChildren();$('#cittaVai').click()};return b}))}
+function modoVicini(m){modoV=m;dicoV='';scelto=null;const x=m==='mia'?visibile():cercaIn||mem('cercoIn'),y=x&&comuni().get(x.q||x);if(y)scelto=y;$('#citta').value=y?nomeC(y):'';$('#cittaElenco').replaceChildren();vistaVicini()}
+function vistaVicini(){const v=visibile();$('#visibile').hidden=!v;if($('#vicini').hidden)return;const ok=mem('adulto'),mia=modoV==='mia';for(const[k,x]of vicini)if(Date.now()-x.t>110000)vicini.delete(k);
+  $('#viciniAdulto').hidden=!!ok;$('#cittaForm').hidden=!ok;$('#cittaEtichetta').textContent=mia?'La tua città':'In quale città vuoi cercare?';$('#cittaVai').textContent=mia?'Fammi trovare':'Cerca';$('#cittaNo').hidden=!mia;$('#viciniGente').hidden=mia||!cercaIn;
+  $('#viciniMio').hidden=!ok||mia;$('#viciniMioTesto').textContent=v?'Chi cerca può trovarti a '+nomeC(comuni().get(v.q)):'Adesso chi cerca non può trovarti.';$('#viciniSi').textContent=v?'Cambia città':'Fatti trovare';$('#viciniNo').hidden=!v;
+  const l=[...vicini.values()].sort((a,b)=>a.km-b.km||a.n.localeCompare(b.n)),qui=l.filter(x=>!x.km).length;
+  $('#viciniTesto').textContent=dicoV||(!ok?'Trovi chi è collegato adesso in una città e nei dintorni, e ha scelto di farsi trovare.\n\nSono persone che non conosci: qui si entra solo da maggiorenni.':mia?'Chiunque cerchi in questa città o nei dintorni vedrà il tuo soprannome, il tuo numero e la città che scrivi. Per scriverti dovrà chiederti di aggiungerti.\n\nSe vivi in un paese piccolo, scrivi la città più grande vicina. Puoi smettere quando vuoi.':!cercaIn?'':l.length?`${nomeC(cercaIn)}: ${qui===1?'una persona collegata':qui?qui+' persone collegate':'nessuno'}${l.length-qui?`, ${l.length-qui} nei dintorni`:''}.`:Date.now()-(cercoV||Date.now())<12000?`Cerco a ${nomeC(cercaIn)} e dintorni…`:`Per ora nessuno a ${nomeC(cercaIn)} e dintorni. Si trova solo chi è collegato e ha scelto di farsi trovare. Se lasci aperta questa pagina, chi arriva compare da solo.`);$('#viciniTesto').hidden=!$('#viciniTesto').textContent;
+  const f=JSON.stringify(l.map(x=>[x.k,x.n,x.num,x.s,x.dove,x.km,x.che,!!gente[x.k]&&!tolti().includes(x.k),!!cerco[x.num]]));if($('#viciniGente').dataset.f===f)return;$('#viciniGente').dataset.f=f;
+  $('#viciniGente').replaceChildren(...l.map(x=>{const d=nodo('div','','scelta'),n=nodo('p',x.n);n.append(nodo('small',x.num,'uin'),nodo('small',x.dove+(x.km?` · ${x.km} km`:'')+(x.s==='si'?'':' · '+UMORI[x.s].toLowerCase())));d.append(n);const amico=gente[x.k]&&!tolti().includes(x.k);if(amico||cerco[x.num]||x.che)n.append(nodo('small',amico?'è già fra i tuoi contatti':x.che||'richiesta mandata'));
+    if(!amico){const z=nodo('div','','tasti'),a=nodo('button','Aggiungi'),b=nodo('button','Nascondi');a.disabled=!!cerco[x.num]||x.che==='un momento…';a.setAttribute('aria-label','Aggiungi '+x.n);b.setAttribute('aria-label','Nascondi '+x.n);
+      // Il numero scritto nella scheda deve essere davvero il suo: si ricalcola dalla sua chiave prima di chiedergli l'amicizia.
+      a.onclick=async()=>{const su=t=>{const y=vicini.get(x.k);if(y)y.che=t;vistaVicini()};su('un momento…');try{if(await numeroDi(x.k)!==x.num)return su('questo numero non è il suo: meglio lasciar perdere');su(await aggiungi(x.num)||'');nota('persone vicine: chiesto a '+x.n)}catch(e){su(errore(e))}};b.onclick=()=>{mem('nascosti',[...new Set([...(mem('nascosti')||[]),x.k])].slice(-300));vicini.delete(x.k);vistaVicini()};z.append(a,b);d.append(z)}return d}))}
+$('#apriVicini').onclick=()=>{$('#nuovo').hidden=true;$('#vicini').hidden=false;if(!history.state?.chat)history.pushState({chat:1},'');cercaIn=null;vicini.clear();ascolta();modoVicini('cerca')};
+$('#viciniAdulto').onclick=()=>{mem('adulto',1);vistaVicini();$('#citta').focus()};$('#citta').oninput=()=>{if(scelto&&nomeC(scelto)!==$('#citta').value)scelto=null;dicoV='';proponiCitta();vistaVicini()};$('#citta').onfocus=()=>$('#citta').select();
+$('#cittaForm').onsubmit=e=>{e.preventDefault();const t=$('#citta').value,l=trovaComuni(t),x=scelto&&nomeC(scelto)===t?scelto:l.esatti===1||l.length===1?l[0]:null;
+  if(!x){dicoV=l.length?'Quale? Toccala qui sotto.':'Non trovo questa città. Controlla come è scritta.';proponiCitta();vistaVicini();return}
+  scelto=x;$('#citta').value=nomeC(x);$('#cittaElenco').replaceChildren();$('#citta').blur();dicoV='';if(modoV==='mia'){if(visibile())rispostaV(true);mem('vicino',{q:x.q,c:x.c});rispostoV=0;nota('persone vicine: visibile');ascolta();modoVicini('cerca');disegna();return}
+  mem('cercoIn',x.q);cercaIn=x;vicini.clear();cercoV=0;ascolta();vistaVicini();setTimeout(chiCe,1200)};
+$('#cittaNo').onclick=()=>modoVicini('cerca');$('#viciniSi').onclick=()=>{modoVicini('mia');$('#citta').focus()};$('#viciniNo').onclick=$('#visibileNo').onclick=nonVisibile;$('#x6').onclick=()=>{if(history.state?.chat)history.back();else{$('#vicini').hidden=true;ascolta()}};
+setInterval(()=>{chiCe();vistaVicini()},40000);setInterval(vistaVicini,4000);
 /* ---------- schermo ---------- */
 const nodo=(t,x,c)=>{const e=document.createElement(t);e.textContent=x;if(c)e.className=c;return e};
 const COL={si:['#ffd34d','#e8a51c'],assente:['#f3e7bd','#b9a25a'],occupato:['#f08a72','#b23a22'],invisibile:['#cfe0ee','#6d8ba3'],via:['#b9b7ad','#8d8b80']};
@@ -332,7 +375,7 @@ function cambiaChat(){if(mostrato===aperto)return;mostrato=aperto;$('#testo').va
 let sicuro=0,timerTogli;function nonSicuro(){clearTimeout(timerTogli);sicuro=0;$('#togli').textContent='Togli'}
 const quando=q=>Math.min(q.o,q.r||q.o); // un telefono con l'orologio avanti non tiene i suoi messaggi in fondo
 let ultima='';
-function disegna(){if(fermo||!io)return;labVista();vistaScegli();const stat=k=>inLinea(k)?vivi[k].s:'via',tutti=Object.values(gente),tolti=mem('tolti')||[],l=tutti.filter(g=>!tolti.includes(g.k)).sort((a,b)=>a.n.localeCompare(b.n)),nuovi=k=>msg.filter(q=>q.con===k&&q.da&&!q.v).length;
+function disegna(){if(fermo||!io)return;labVista();vistaScegli();vistaVicini();const stat=k=>inLinea(k)?vivi[k].s:'via',tutti=Object.values(gente),tolti=mem('tolti')||[],l=tutti.filter(g=>!tolti.includes(g.k)).sort((a,b)=>a.n.localeCompare(b.n)),nuovi=k=>msg.filter(q=>q.con===k&&q.da&&!q.v).length;
   cambiaChat();const g=gente[aperto];let c=0;$('#chat').hidden=!g;$('#dentro').classList.toggle('parla',!!g);
   if(g){const box=$('#msg'),basso=box.scrollHeight-box.scrollTop-box.clientHeight<60||box.dataset.k!==g.k;$('#conChi').textContent=g.n+' · '+(!g.pr?(g.nuovo?'deve accettarti':'aspetto che risponda'):UMORI[stat(g.k)]||'Non in linea');$('#suoNumero').textContent=g.num||'';$('#chiama').hidden=!g.pr;$('#etichetta').textContent='Messaggio per '+g.n;
     const mm=msg.filter(q=>q.con===g.k).sort((a,b)=>quando(a)-quando(b)).map(y=>{if(y.da&&!y.v&&!document.hidden){y.v=1;c=1}const p=nodo('p','',y.da?'suo':'mio');p.append(nodo('b',(y.da?g.n:io.n)+' ('+ora(y.o)+')'),nodo('span',y.t),nodo('small',y.da?'arrivato '+ora(y.r):dice(y)));return p});
@@ -347,7 +390,7 @@ function disegna(){if(fermo||!io)return;labVista();vistaScegli();const stat=k=>i
   $('#gente').replaceChildren(...l.filter(g=>vecchi[g.k]).map(g=>blocco(g.n+' ha ancora la versione vecchia','Su quel telefono chiudi Io Ti Vedo e riaprilo. Poi potete chiamarvi.',tasto('Ho capito',()=>{delete vecchi[g.k];disegna()}))),...chi,...ric,...(su.length?[nodo('p',`In linea (${su.length})`,'gr'),...su.map(riga)]:[]),...(giu.length?[nodo('p',`Non in linea (${giu.length})`,'gr'),...giu.map(riga)]:[]));$('#vuoto').hidden=l.length+chi.length+ric.length>0||!mem('collegato');
   $('#umore').replaceChildren(lampada(umore),nodo('span',UMORI[umore]))}
 $('#umore').onclick=()=>{const m=$('#menu');m.hidden=!m.hidden;$('#umore').setAttribute('aria-expanded',!m.hidden)};
-$('#menu').replaceChildren(...Object.entries(UMORI).map(([u,t])=>{const b=nodo('button','');b.append(lampada(u),nodo('span',t));b.onclick=()=>{umore=u;mem('umore',u);$('#menu').hidden=true;$('#umore').setAttribute('aria-expanded','false');batti(u==='invisibile');disegna()};return b}));
+$('#menu').replaceChildren(...Object.entries(UMORI).map(([u,t])=>{const b=nodo('button','');b.append(lampada(u),nodo('span',t));b.onclick=()=>{umore=u;mem('umore',u);$('#menu').hidden=true;$('#umore').setAttribute('aria-expanded','false');batti(u==='invisibile');if(u==='invisibile'&&visibile())rispostaV(true);disegna()};return b}));
 document.addEventListener('click',e=>{if(!e.target.closest('.giu'))$('#menu').hidden=true});
 /* ---------- altri relay ----------
    Come la lista dei server di eMule, ma cercata dentro la rete: indirizzi noti, indirizzi detti dagli amici, indirizzi letti dagli annunci che i relay gia' ospitano.
@@ -380,7 +423,7 @@ $('#aggiungi').onclick=()=>{if(!history.state?.chat)history.pushState({chat:1},'
 $('#cerca').onsubmit=async e=>{e.preventDefault();$('#esito').textContent='Un momento…';const t=await aggiungi($('#suo').value);$('#esito').textContent=t;if(!t)$('#x2').click()};
 const mostraMe=()=>{$('#nome').textContent='Tu: '+io.n;$('#numero').textContent=$('#mioNumero').textContent=io.num||'…'};
 // Il tasto Indietro di Android torna ai contatti invece di chiudere la finestra.
-addEventListener('popstate',()=>{$('#diario').hidden=$('#nuovo').hidden=$('#rimettiBox').hidden=$('#cassa').hidden=$('#scegli').hidden=true;if(!prova||prova.fine)$('#lab').hidden=true;aperto=null;disegna()});// Togliere un contatto lo nasconde soltanto qui. Se scrive di nuovo, ricompare.
+addEventListener('popstate',()=>{$('#diario').hidden=$('#nuovo').hidden=$('#rimettiBox').hidden=$('#cassa').hidden=$('#scegli').hidden=$('#vicini').hidden=true;ascolta();if(!prova||prova.fine)$('#lab').hidden=true;aperto=null;disegna()});// Togliere un contatto lo nasconde soltanto qui. Se scrive di nuovo, ricompare.
 $('#togli').onclick=()=>{if(!sicuro){sicuro=1;$('#togli').textContent='Sicuro?';timerTogli=setTimeout(nonSicuro,4000);return}nonSicuro();mem('tolti',[...new Set([...tolti(),aperto])]);nota('contatto tolto dalla lista');$('#indietro').click()};
 $('#indietro').onclick=()=>{if(history.state?.chat)history.back();else{aperto=null;disegna()}};$('#usaQui').onclick=()=>location.reload();
 $('#testo').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&matchMedia('(hover:hover)').matches){e.preventDefault();$('#modulo').requestSubmit()}};
@@ -508,7 +551,10 @@ async function ripulisci(){try{for(const g of await navigator.serviceWorker?.get
   if(io?.push){delete io.push;mem('io',io)}}
 let luce;const accendi=async()=>{try{luce=await navigator.wakeLock?.request('screen')}catch{}};
 function parti(){$('#ingresso').hidden=true;$('#dentro').hidden=false;mostraMe();prepara();disegna();di('Avvio…');accendi();canali.forEach(c=>c.vivi());prima();striscia();aggiorna();navigator.storage?.persist?.().catch(()=>{})}
-$('#entra').onsubmit=e=>{e.preventDefault();const n=$('#mioNome').value.trim();if(!n)return;$('#entra button').disabled=true;const s=generateSecretKey();io={n:n.slice(0,30),s:hex(s),k:getPublicKey(s),c:hex(crypto.getRandomValues(new Uint8Array(16)))};mem('io',io);nota('entrato come '+io.n);parti()};
+// La citta' alla registrazione e' facoltativa: scriverla e mettere la spunta vuol dire farsi trovare da chi cerca li'.
+let miaCitta=null;function proponiMia(){const t=$('#cittaMia').value;if(miaCitta&&nomeC(miaCitta)!==t)miaCitta=null;$('#cittaMiaOk').hidden=!t.trim();$('#cittaMiaNota').textContent='';$('#cittaMiaElenco').replaceChildren(...(miaCitta?[]:trovaComuni(t).slice(0,4)).map(x=>{const b=nodo('button',nomeC(x));b.type='button';b.onclick=()=>{miaCitta=x;$('#cittaMia').value=nomeC(x);proponiMia()};return b}))}
+$('#cittaMia').oninput=proponiMia;
+$('#entra').onsubmit=e=>{e.preventDefault();const n=$('#mioNome').value.trim();if(!n)return;const tc=$('#cittaMia').value.trim();if(tc){const l=trovaComuni(tc),x=miaCitta||(l.esatti===1||l.length===1?l[0]:null);if(!x){proponiMia();$('#cittaMiaNota').textContent=l.length?'Quale? Toccala qui sopra.':'Non trovo questa città. Correggila, oppure lascia vuoto.';return}if(!$('#cittaMiaSi').checked){$('#cittaMiaNota').textContent='Metti la spunta, oppure lascia vuota la città.';return}mem('adulto',1);mem('vicino',{q:x.q,c:x.c})}$('#entra button:not([type])').disabled=true;const s=generateSecretKey();io={n:n.slice(0,30),s:hex(s),k:getPublicKey(s),c:hex(crypto.getRandomValues(new Uint8Array(16)))};mem('io',io);nota('entrato come '+io.n);parti()};
 document.addEventListener('visibilitychange',()=>{nota(document.hidden?'pagina nascosta':'pagina visibile');if(document.hidden){if(!tenuto())batti(true)}else{reggi();aggiorna();batti();canali.forEach(c=>c.polso());if(!canali.some(c=>c.pronto))canali.forEach(c=>c.sveglia?.());disegna();accendi()}});
 if(history.state||location.search)history.replaceState(null,'',location.pathname);disegnaReg();
 (async()=>{
