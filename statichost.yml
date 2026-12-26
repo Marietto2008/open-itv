@@ -1,0 +1,4 @@
+# Copia di prova su statichost.eu: si pubblicano solo i file che servono al browser.
+image: alpine:latest
+command: sh sorgenti/statichost/prepara.sh
+public: pubblico
