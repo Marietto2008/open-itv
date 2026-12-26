@@ -46,7 +46,7 @@ reg=lambda p:[x[1] for x in json.loads(p.evaluate("localStorage.oicq15_reg")) if
 MEDIA="(()=>{const c=document.querySelector('#callLui'),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let s=[0,0,0];for(let i=0;i<d.length;i+=4)for(let k=0;k<3;k++)s[k]+=d[i+k];return[c.width,c.height,...s.map(x=>Math.round(x*4/d.length))]})()"
 V={};g0=F.do_GET
 def g(self):
-    pa=self.path.split('?')[0];b=None
+    pa=self.path.split('?')[0];b=None;(pa in('/archivio',) or V.setdefault('viste',[]).append(self.path))
     if pa.endswith('versione.txt') and V.get('v'):b=V['v'].encode();t='text/plain'
     elif pa in('/','/index.html') and V.get('pagina'):b=open('/home/claude/p13/OpenICQ_rete/index.html').read().replace('"'+VERA+'"','"'+V['pagina']+'"').encode();t='text/html; charset=utf-8'
     if b is None:return g0(self)
@@ -57,35 +57,16 @@ with sync_playwright() as pw:
     for w,nm in((390,'Marietto'),(320,'ziomario')):
         c=br.new_context(viewport=dict(width=w,height=760));c.on('weberror',lambda e:ER.append(str(e.error)));p=c.new_page();p.on('console',lambda m:ER.append(m.text) if m.type=='error' and 'favicon' not in m.text and '404' not in m.text else None)
         p.add_init_script("""window.VOL=[];const o=AudioBufferSourceNode.prototype.start;AudioBufferSourceNode.prototype.start=function(t){const d=this.buffer.getChannelData(0);let e=0;for(const x of d)e+=x*x;VOL.push(Math.sqrt(e/d.length));return o.call(this,t)}""")
-        p.goto(O+'?cercadopo=9999&ogni=1&labsec=3');p.fill('#mioNome',nm);p.click('#entra button');p.wait_for_selector('#stato[data-su="1"]');PP.append(p)
+        p.goto(O+'?cercadopo=9999');p.fill('#mioNome',nm);p.click('#entra button');p.wait_for_selector('#stato[data-su="1"]');PP.append(p)
     a,b=PP;amici(a,b);a.wait_for_function("document.querySelector('#gente').textContent.includes('In linea (1)')");b.wait_for_function("document.querySelector('#gente').textContent.includes('In linea (1)')")
 
-    def segna(*l):
-        for p in l:p.evaluate("window.VECCHIA=1;0")
-    def ferma(p):
-        try:return p.evaluate("window.VECCHIA===1")
-        except Exception:return False
-    FI="document.querySelector('#labTesto').textContent.startsWith('Prova finita')"
-    # prova finita con i risultati a schermo, poi chiusa. L'altro ha una bozza.
-    segna(a,b);b.click('.riga');b.fill('#testo','bozza a meta')
-    b.evaluate("document.querySelector('#indietro').click()")
-    a.click('#apriDiario');a.click('#labApri');a.click('#labChi button');b.wait_for_selector('#labSi');b.click('#labSi');a.wait_for_function(FI,timeout=60000)
-    V.update(v='099');T0=time.time()
-    for p in(a,b):p.evaluate("(()=>{const d=Date.now;Date.now=()=>d()+115000;})()")
-    a.wait_for_timeout(5000);print('sito che dà ancora la pagina vecchia: nessuno ricarica',ferma(a),ferma(b))
-    V.update(pagina='099')
-    for p in(a,b):p.evaluate("(()=>{const d=Date.now;Date.now=()=>d()+115000;})()")
-    a.wait_for_timeout(5000);print('risultati a schermo: resta',ferma(a),ferma(b));a.click('#labX');b.click('#labX')
-    a.wait_for_timeout(21000);print('risultati chiusi: aggiornati da soli',not ferma(a),not ferma(b))
-    for p in(a,b):p.wait_for_selector('#stato[data-su="1"]')
-    b.click('.riga');print('bozza ancora li:',b.input_value('#testo'));V.update(v='100',pagina='100')
-    # chiamata in corso
-    for p in(a,b):p.goto(O+'?cercadopo=9999&ogni=1');p.wait_for_selector('#stato[data-su="1"]')
-    V.update(v=None,pagina=None)
-    for p in(a,b):p.goto('about:blank')
-    F.arch[:]=[e for e in F.arch if e['kind']!=24243]
-    for p in(a,b):p.goto(O+'?cercadopo=9999&ogni=1');p.wait_for_selector('#stato[data-su="1"]')
-    a.wait_for_function("document.querySelector('#gente').textContent.includes('In linea (1)')");segna(a,b);a.click('.riga');a.click('#chiamaVoce');b.wait_for_selector('#callSi:visible');b.click('#callSi');a.wait_for_selector('#callMuto:visible',timeout=30000)
-    V.update(v='101',pagina='101')
-    for p in(a,b):p.evaluate("(()=>{const d=Date.now;Date.now=()=>d()+115000;})()")
-    a.wait_for_timeout(18000);print('in chiamata: resta',ferma(a),ferma(b),a.is_visible('#callMuto'));a.click('#callFine');a.wait_for_timeout(24000);print('finita la chiamata: aggiornati',not ferma(a),not ferma(b));a.wait_for_timeout(4000);segna(a);a.wait_for_timeout(4000);print('nessun ciclo',ferma(a));print('errori',ER);br.close()
+    TX=lambda p:p.inner_text('#aggiornaTesto')
+    def dice(p,t,ms=8000):p.wait_for_function("t=>document.querySelector('#aggiornaTesto').textContent.includes(t)",arg=t,timeout=ms)
+    print('scritta:',TX(a));a.screenshot(path=FO+'g0.png');b.screenshot(path=FO+'g1.png');V['viste']=[];V.update(v='999',pagina=None)
+    a.wait_for_timeout(135000);print('richieste al sito in 135 s, con una versione nuova pronta:',V['viste'])
+    a.click('#aggiorna');dice(a,'sta arrivando');print('sito che dà ancora la vecchia:',TX(a))
+    V.update(v=None);a.click('#aggiorna');dice(a,'Hai già');print(TX(a));a.wait_for_timeout(6500);print('poi torna:',TX(a))
+    a.click('.riga');a.click('#chiamaVoce');b.wait_for_selector('#callSi:visible');b.click('#callSi');a.wait_for_selector('#callMuto:visible',timeout=30000);V.update(v='999',pagina='999');a.evaluate("document.querySelector('#aggiorna').click()");a.wait_for_timeout(1000);print('in chiamata:',a.evaluate("document.querySelector('#aggiornaTesto').textContent"),a.is_visible('#callMuto'));a.click('#callFine');a.wait_for_timeout(2500)
+    if b.is_visible('#callEsci'):b.click('#callEsci')
+    a.click('#indietro');b.click('#aggiorna');b.wait_for_url('**/*',timeout=5000);b.wait_for_function("document.querySelector('#versione').textContent.includes('999')",timeout=15000);b.wait_for_selector('#stato[data-su="1"]');print('B preme: ora ha la',b.evaluate("document.querySelector('#versione').textContent"))
+    V['viste']=[];dice(a,'versione nuova',20000);print('A lo sa da B, senza chiedere al sito:',TX(a),V['viste']);a.screenshot(path=FO+'g2.png');a.click('#aggiorna');a.wait_for_function("document.querySelector('#versione').textContent.includes('999')",timeout=15000);a.wait_for_timeout(1500);print('A aggiornato, scritta:',TX(a));print('errori',ER);br.close()

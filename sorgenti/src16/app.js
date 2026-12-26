@@ -6,7 +6,7 @@ import {sha256} from '@noble/hashes/sha2.js';
 import {scryptAsync} from '@noble/hashes/scrypt.js';
 const $=s=>document.querySelector(s),dorme=ms=>new Promise(r=>setTimeout(r,ms)),T=x=>new TextEncoder().encode(x);
 const BASE=[['oxtr','ws://oxtrdevav64z64yb7x6rjg4ntzqjhedm5b5zjqulugknhzr46ny2qbad.onion'],['gnostr2','ws://gnostr2jnapk72mnagq3cuykfon73temzp77hcbncn4silgt77boruid.onion']];
-const Q0=new URLSearchParams(location.search),VERSIONE='050',KIND=4243,VIVO=24243,GIORNO=86400;
+const Q0=new URLSearchParams(location.search),VERSIONE='051',KIND=4243,VIVO=24243,GIORNO=86400;
 const hex=b=>[...b].map(x=>x.toString(16).padStart(2,'0')).join(''),daHex=h=>Uint8Array.from(h.match(/../g),x=>parseInt(x,16)),H=x=>/^[0-9a-f]{64}$/.test(x);
 let pieno=false; // il telefono non accetta piu' dati: si dice, e non si conferma niente che non sia stato salvato
 let fermo=false; // un'altra finestra ha preso il posto di questa: non scrivere piu' niente
@@ -122,7 +122,7 @@ function arriva(ev,via){if(!ev||visti.has(ev.id)&&ev.tags.some(t=>t[1]===io.c))r
   const tag=ev.tags.find(t=>t[0]==='t')?.[1];
   if(ev.kind===VIVO&&arrivaVicino(ev,tag))return;
   if(ev.kind===VIVO){const g=gente[ev.pubkey];if(!g?.pr||tag!==segno(g.pr)||Math.abs(Date.now()/1000-ev.created_at)>300)return;let s;try{s=JSON.parse(nip44.decrypt(ev.content,daHex(g.pr)))}catch{return}
-    if(s.r&&Math.abs(Date.now()/1000-ev.created_at)<60)setTimeout(batti,200); // si e' messo in ascolto adesso
+    versioneAmico(s.w);if(s.r&&Math.abs(Date.now()/1000-ev.created_at)<60)setTimeout(batti,200); // si e' messo in ascolto adesso
     const v=vivi[g.k];if(v&&(v.c>ev.created_at||v.c===ev.created_at&&v.s===s.s))return;const nuovo=!inLinea(g.k);
     vivi[g.k]={t:s.s==='via'?0:Date.now(),c:ev.created_at,s:UMORI[s.s]?s.s:'si'};if(nuovo&&s.s!=='via'){batti();suono('entra')}disegna();return}
   const num=Object.keys(cerco).find(n=>cerco[n].t===tag);if(num){let s;try{s=JSON.parse(nip44.decrypt(ev.content,daHex(cerco[num].q)))}catch{return}if(s.k===ev.pubkey&&s.k!==io.k&&buona(s))trovato(num,s,ev.created_at);return}
@@ -241,7 +241,7 @@ $('#labX').onclick=()=>{if(prova&&!prova.fine)return;if(history.state?.chat)hist
    Un battito al minuto finche' la pagina e' visibile: passa dal relay ma non viene conservato. */
 const vivi={},UMORI={si:'In linea',assente:'Assente',occupato:'Occupato',invisibile:'Invisibile'},inLinea=k=>Date.now()-(vivi[k]?.t||0)<150000;let umore=mem('umore')||'si';if(!UMORI[umore])umore='si';
 let ultimo=0,chiediBattito=0;function batti(via){if(fermo||!io?.pr||umore==='invisibile'&&!via)return;if(!via&&Date.now()-ultimo<1500){clearTimeout(batti.t);batti.t=setTimeout(batti,1600);return}ultimo=Date.now();
-  const ev=finalizeEvent({kind:VIVO,created_at:Math.floor(Date.now()/1000),tags:[['t',segno(io.pr)]],content:nip44.encrypt(JSON.stringify({s:via===true?'via':umore,...(chiediBattito&&via!==true?{r:1}:{})}),daHex(io.pr))},daHex(io.s));if(via!==true)chiediBattito=0;for(const c of canali)if(c.pronto)c.manda(ev)}
+  const ev=finalizeEvent({kind:VIVO,created_at:Math.floor(Date.now()/1000),tags:[['t',segno(io.pr)]],content:nip44.encrypt(JSON.stringify({s:via===true?'via':umore,w:VERSIONE,...(chiediBattito&&via!==true?{r:1}:{})}),daHex(io.pr))},daHex(io.s));if(via!==true)chiediBattito=0;for(const c of canali)if(c.pronto)c.manda(ev)}
 setInterval(()=>{if(!io||fermo)return;if(!document.hidden||tenuto()){batti();canali.forEach(c=>{c.polso();c.copie();c.svuota()})}disegna()},60000);
 /* ---------- suoni ----------
    Originali, generati qui. Solo a pagina aperta e visibile; con lo stato Occupato si tace. */
@@ -524,22 +524,22 @@ $('#mettiIcona').onclick=()=>{if(!invito&&(installata()||zitto)){mem('iconaVista
 // Il link e' sempre lo stesso e non contiene niente: il numero sta scritto nel messaggio. Col nome del file, perche' l'indirizzo corto su GitHub a volte da' 404.
 const invitaCon=b=>async()=>{if(!io.num)return;const url=new URL('index.html',location.href).href,testo='Scrivimi su Io Ti Vedo. Il mio numero è '+io.num,era=b.textContent;try{if(navigator.share)await navigator.share({title:'Io Ti Vedo',text:testo,url});else{await navigator.clipboard.writeText(testo+'\n'+url);b.textContent='Copiato';setTimeout(()=>b.textContent=era,2500)}}catch{}};
 $('#invita').onclick=invitaCon($('#invita'));$('#invita2').onclick=invitaCon($('#invita2'));
-// Si guarda ogni due minuti, anche se la pagina resta sempre aperta. Si ricarica solo se la pagina nuova c'e' davvero (la rete del sito puo' dare ancora la vecchia),
-// e mai a meta' di qualcosa: chiamata, prova o suoi risultati a schermo, messaggio in partenza o che si sta scrivendo (una bozza ferma da un minuto resta salvata), tocco negli ultimi 15 secondi.
-let ultimoControllo=0,ultimoTocco=0,nuovaV='';for(const e of['pointerdown','keydown','input'])addEventListener(e,()=>{ultimoTocco=Date.now()},true);
-const daFinire=()=>inChiamata()||citta||chiamata&&Date.now()-chiamata.chiusa<20000||prova&&(!prova.fine||!$('#lab').hidden&&Date.now()-prova.chiusa<600000)||Date.now()-ultimoTocco<($('#testo').value?60000:15000)||!$('#arrivo').hidden||$('#pw').value||canali.some(c=>c.inCorso)&&msg.some(q=>!q.da&&!fatto(q.su));
-async function aggiorna(){if(fermo||!io||document.hidden)return;try{if(!nuovaV){if(Date.now()-ultimoControllo<110000)return;ultimoControllo=Date.now();const x=await fetch('versione.txt?'+Date.now(),{cache:'no-store'});if(!x.ok)return;const v=(await x.text()).trim();if(!/^[0-9a-z]{1,12}$/.test(v)||v===VERSIONE)return;
-    const y=await fetch(location.pathname+'?v='+v,{cache:'reload'});if(!y.ok||!(await y.text()).includes(JSON.stringify(v)))return;nuovaV=v;nota('versione '+v+' pronta')}
-  if(fermo||document.hidden||daFinire())return;nota('aggiorno alla '+nuovaV);location.replace(location.pathname+'?v='+nuovaV)}catch{}}
-setInterval(aggiorna,(+Q0.get('ogni')||10)*1000);
+// Si aggiorna solo quando la persona preme il bottone. Un controllo automatico farebbe sapere a chi ospita la pagina a che ora si e' in linea e per quanto.
+// La novita' si viene a sapere dagli amici, attraverso Tor: il loro battito dice che versione hanno. Vale solo come invito a premere: la pagina arriva sempre e soltanto dal suo sito.
+let novita=false,aggiornando=false;const dicoA=t=>{$('#aggiornaTesto').textContent=t||(novita?'C’è una versione nuova: premi Aggiorna':'Premilo spesso per avere sempre l’ultima versione');$('#aggiornaBox').classList.toggle('nuova',novita)};
+function versioneAmico(v){if(novita||!/^\d{3}$/.test(v)||v<=VERSIONE)return;novita=true;dicoA()}
+async function aggiorna(){if(aggiornando||fermo||!io)return;if(inChiamata()||prova&&!prova.fine)return dicoA('Prima finisci la chiamata');aggiornando=true;$('#aggiorna').disabled=true;dicoA('Controllo…');let t='';try{const x=await fetch('versione.txt?'+Date.now(),{cache:'no-store'});if(!x.ok)throw 0;const v=(await x.text()).trim();if(!/^[0-9a-z]{1,12}$/.test(v))throw 0;
+    if(v===VERSIONE){novita=false;t='Hai già l’ultima versione, la '+v}else{const y=await fetch(location.pathname+'?v='+v,{cache:'reload'});if(!y.ok||!(await y.text()).includes(JSON.stringify(v)))t='La versione '+v+' sta arrivando: riprova fra qualche minuto';else if(inChiamata())t='Prima finisci la chiamata';else{dicoA('Aggiorno alla '+v+'…');nota('aggiorno alla '+v);for(let i=0;i<50&&canali.some(c=>c.inCorso);i++)await dorme(100);location.replace(location.pathname+'?v='+v);return}}}
+  catch{t='Non riesco a controllare: riprova fra poco'}aggiornando=false;$('#aggiorna').disabled=false;dicoA(t);setTimeout(()=>{if(!aggiornando)dicoA()},6000)}
+$('#aggiorna').onclick=aggiorna;dicoA();
 /* ---------- ingresso ---------- */
 // Io Ti Vedo non manda avvisi. Chi aveva provato le versioni con il trillo viene ripulito qui.
 async function ripulisci(){try{for(const g of await navigator.serviceWorker?.getRegistrations()||[]){if(!g.scope.startsWith(new URL('.',location.href).href))continue;await(await g.pushManager?.getSubscription())?.unsubscribe();await g.unregister();nota('avvisi rimossi')}}catch(e){nota('pulizia avvisi: '+errore(e))}
   if(io?.push){delete io.push;mem('io',io)}}
 let luce;const accendi=async()=>{try{luce=await navigator.wakeLock?.request('screen')}catch{}};
-function parti(){$('#ingresso').hidden=true;$('#dentro').hidden=false;mostraMe();prepara();disegna();di('Avvio…');accendi();canali.forEach(c=>c.vivi());prima();striscia();aggiorna();navigator.storage?.persist?.().catch(()=>{})}
+function parti(){$('#ingresso').hidden=true;$('#dentro').hidden=false;mostraMe();prepara();disegna();di('Avvio…');accendi();canali.forEach(c=>c.vivi());prima();striscia();navigator.storage?.persist?.().catch(()=>{})}
 $('#entra').onsubmit=e=>{e.preventDefault();const n=$('#mioNome').value.trim();if(!n)return;$('#entra button').disabled=true;const s=generateSecretKey();io={n:n.slice(0,30),s:hex(s),k:getPublicKey(s),c:hex(crypto.getRandomValues(new Uint8Array(16)))};mem('io',io);nota('entrato come '+io.n);parti()};
-document.addEventListener('visibilitychange',()=>{nota(document.hidden?'pagina nascosta':'pagina visibile');if(document.hidden){if(!tenuto())batti(true)}else{reggi();aggiorna();batti();canali.forEach(c=>c.polso());if(!canali.some(c=>c.pronto))canali.forEach(c=>c.sveglia?.());disegna();accendi()}});
+document.addEventListener('visibilitychange',()=>{nota(document.hidden?'pagina nascosta':'pagina visibile');if(document.hidden){if(!tenuto())batti(true)}else{reggi();batti();canali.forEach(c=>c.polso());if(!canali.some(c=>c.pronto))canali.forEach(c=>c.sveglia?.());disegna();accendi()}});
 if(history.state||location.search)history.replaceState(null,'',location.pathname);disegnaReg();
 (async()=>{
   // Funziona la finestra che si sta guardando: tornando davanti riprende il posto da sola. Una scheda nascosta non lo prende mai.
