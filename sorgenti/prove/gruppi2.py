@@ -26,7 +26,7 @@ with sync_playwright() as pw:
         except Exception:pers+=1
     print('rifiuta e reinvita 12 volte, foto perse',pers)
     # ritira l'invito
-    z=a.locator('.socio:has-text("Vecchio") button');z.click();z.click();c.wait_for_function("!document.querySelector('.invG')",timeout=15000);print('invito ritirato: sparito')
+    z=a.locator('.socio:has-text("Vecchio") button').last;z.click();z.click();c.wait_for_function("!document.querySelector('.invG')",timeout=15000);print('invito ritirato: sparito')
     # carta falsa: B prova a togliere A firmando lui
     n.evaluate("0");print('gruppo intatto su A:',a.inner_text('#gruppoTit'),a.locator('.socio').count())
     # memoria piena su chi riceve: niente conferma, arriva dopo
