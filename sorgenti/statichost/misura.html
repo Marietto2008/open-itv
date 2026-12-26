@@ -1,0 +1,18 @@
+<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><link rel="icon" href="data:,"><title>Misura</title>
+<style>body{font:20px/1.4 sans-serif;margin:0;padding:16px;background:#d3d0c8;color:#1c1b17}button,a{display:block;box-sizing:border-box;width:100%;padding:14px;margin:8px 0;font:700 20px sans-serif;text-align:center;color:#1c1b17;background:#efece4;border:2px outset #fff;text-decoration:none}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#fff;padding:10px;font-size:15px}</style></head><body>
+<h1 style="font-size:26px;margin:0">Misura della copia</h1><p id="s">Misuro…</p><button id="c" disabled>Copia i risultati</button><pre id="o"></pre>
+<script>
+const o=document.querySelector('#o'),s=document.querySelector('#s'),righe=[],di=x=>{righe.push(x);o.textContent=righe.join('\n')},ora=t=>new Date(t).toLocaleString('it-IT');
+(async()=>{
+  // Da dove arriva questa stessa pagina: 0 byte trasferiti vuol dire dalla memoria del telefono, senza contattare il sito.
+  await new Promise(r=>document.readyState==='complete'?r():addEventListener('load',r));await new Promise(r=>setTimeout(r,300));
+  const n=performance.getEntriesByType('navigation')[0],k='misura_aperture';let l=[];try{l=JSON.parse(localStorage[k]||'[]')}catch{}
+  l.push(ora(Date.now())+' · '+(n.transferSize===0&&n.encodedBodySize>0?'dalla memoria del telefono':'dal sito ('+n.transferSize+' byte)')+' · '+n.type);l=l.slice(-12);try{localStorage[k]=JSON.stringify(l)}catch{}
+  di('MISURA COPIA '+location.host);di(navigator.userAgent);di('\nAPERTURE DI QUESTA PAGINA');l.forEach(di);
+  // Che cosa tiene in memoria il telefono, letto senza rete.
+  di('\nIN MEMORIA SUL TELEFONO');for(const f of['index.html','tor/webtor_wasm.js','tor/webtor_wasm_bg.wasm','manifest.webmanifest'])try{const r=await fetch(f,{cache:'only-if-cached',mode:'same-origin'});di(f+': '+(r.ok?'sì, scaricato '+ora(r.headers.get('date'))+' · '+r.headers.get('cache-control'):'no ('+r.status+')'))}catch{di(f+': no')}
+  di('\nRISPOSTE DEL SITO');for(const f of['index.html','versione.txt','manifest.webmanifest','icone/192.png','tor/webtor_wasm.js','tor/webtor_wasm_bg.wasm','non-esiste-'+Date.now()])try{const r=await fetch(f+(f.startsWith('non')?'':'?misura='+Date.now()),{method:'HEAD',cache:'no-store'});di(f.replace(/\d+$/,'')+' '+r.status);for(const[a,b]of r.headers)di('  '+a+': '+b)}catch(e){di(f+' errore '+e.message)}
+  try{await WebAssembly.compileStreaming(fetch('tor/webtor_wasm_bg.wasm'));di('\nmotore Tor: si carica bene')}catch(e){di('\nmotore Tor: '+e.message)}
+  s.textContent='Fatto. Copia i risultati e incollali a Claudio.';document.querySelector('#c').disabled=false})().catch(e=>{di('errore '+e.message);document.querySelector('#c').disabled=false});
+document.querySelector('#c').onclick=async()=>{try{await navigator.clipboard.writeText(righe.join('\n'));document.querySelector('#c').textContent='Copiato'}catch{getSelection().selectAllChildren(o);s.textContent='Tieni premuto sul testo e scegli Copia.'}};
+</script></body></html>
