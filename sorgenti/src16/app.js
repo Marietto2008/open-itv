@@ -9,7 +9,7 @@ const BASE=[['oxtr','ws://oxtrdevav64z64yb7x6rjg4ntzqjhedm5b5zjqulugknhzr46ny2qb
 // Tre relay comuni, con l'indirizzo pubblicato dal gestore stesso (26-12-2026). Con gnostr2 fanno quattro: chi riesce su almeno tre ne ha sempre due in comune con chiunque altro.
 // Non si danno per buoni: ogni telefono li prova prima di usarli, e hanno un posto loro che gli altri non possono occupare.
 const COMUNI=['ws://paresiah7gsmksmsmisnrd5ujfyay4u4daq6wrkyo3qdltfs6rcyywyd.onion','ws://sprfrnsx2nhyc6mkkb4hi2hauq7kd3ckudkj3v7djbw4wopqfcotw4id.onion','ws://gpatxsm6gqqehe4i7ibqihhtannmhzxrj3zcp7vxrresj4hpeypdrdyd.onion'];
-const Q0=new URLSearchParams(location.search),VERSIONE='058',KIND=4243,VIVO=24243,GIORNO=86400;
+const Q0=new URLSearchParams(location.search),VERSIONE='059',KIND=4243,VIVO=24243,GIORNO=86400;
 const hex=b=>[...b].map(x=>x.toString(16).padStart(2,'0')).join(''),daHex=h=>Uint8Array.from(h.match(/../g),x=>parseInt(x,16)),H=x=>/^[0-9a-f]{64}$/.test(x);
 let pieno=false; // il telefono non accetta piu' dati: si dice, e non si conferma niente che non sia stato salvato
 let fermo=false; // un'altra finestra ha preso il posto di questa: non scrivere piu' niente
@@ -99,8 +99,8 @@ class Canale{ // un collegamento stabile per relay: riceve in tempo reale e conf
   // Ascolta la presenza dei contatti che mi hanno accettato e le schede dei numeri che sto cercando.
   segui(){if(!this.w||!this.segue)return;
     if(io.cassa){const pk=chiavi(io.cassa).pk,f=pk;if(this.segue.k!==f){this.segue.k=f;this.w.send(JSON.stringify(['REQ','k',{kinds:[COPIA],authors:[pk],since:Math.floor(Math.max(mem('copiaV')||0,mem('sedeV')||0)/1000)}])).catch(()=>{})}}
-    for(const[id,k,tt]of[['p',VIVO,Object.values(gente).filter(g=>g.pr).map(g=>segno(g.pr))],['s',KIND,Object.values(cerco).map(v=>v.t).filter(Boolean)],['v',VIVO,citta?[segnoV(citta.l)]:[]]]){const f=tt.sort().join();if((this.segue[id]||'')===f)continue;this.segue[id]=f;
-      this.w.send(JSON.stringify(f?['REQ',id,{kinds:[k],'#t':tt,...(id!=='s'?{since:Math.floor(Date.now()/1000)-60}:{limit:100})}]:['CLOSE',id])).catch(()=>{})}}
+    for(const[id,k,tt]of[['p',VIVO,Object.values(gente).filter(g=>g.pr).map(g=>segno(g.pr))],['s',KIND,Object.values(cerco).map(v=>v.t).filter(Boolean)],['v',VIVO,citta?[segnoV(citta.l)]:[]],['a',KIND,Object.values(vociA).map(v=>v.T)]]){const f=tt.sort().join();if((this.segue[id]||'')===f)continue;this.segue[id]=f;
+      this.w.send(JSON.stringify(f?['REQ',id,{kinds:[k],'#t':tt,...(id==='a'?{limit:500}:id!=='s'?{since:Math.floor(Date.now()/1000)-60}:{limit:100})}]:['CLOSE',id])).catch(()=>{})}}
   // Una volta al giorno si guarda se le copie, la mia e quelle degli amici, sono ancora sul relay. Quelle sparite si rimettono.
   copie(){if(senzaCopie(this.n)||!this.pronto||this.conta||Date.now()-(mem('copieT_'+this.n)||0)<72e6)return;const a=custoditi();if(!a.length)return;this.conta={};this.w.send(JSON.stringify(['REQ','c',{kinds:[COPIA],authors:a,limit:500}])).catch(()=>{this.conta=null})}
   copieFine(){const x=this.conta;this.conta=null;if(!x)return;mem('copiaSu_'+this.n,x);mem('copieT_'+this.n,Date.now());this.w.send(JSON.stringify(['CLOSE','c'])).catch(()=>{});mostraCassa();this.svuota()}
@@ -117,7 +117,7 @@ class Canale{ // un collegamento stabile per relay: riceve in tempo reale e conf
   // Chi viene rifiutato aspetta da solo, sempre piu' a lungo: 8 s, 16 s... fino a 10 minuti. Gli altri passano.
   async svuota(){if(!this.pronto||fermo)return;if(this.inCorso){this.ancora=true;return}this.inCorso=true;clearTimeout(this.timer);const A=this.attese;
     try{do{this.ancora=false;for(const l of lavori(this.n)){if(!this.pronto||fermo)return;const a=A.get(l.id);if(!l.serve()||a&&Date.now()<a.dopo)continue;
-        const ev=l.ev(),[ok,motivo]=await this.manda(ev);if(fermo)return;if(ok){A.delete(l.id);l.fatto(ev);continue}if(!this.pronto)return;
+        const ev=await l.ev();if(!ev)continue;if(!this.pronto||fermo)return;const[ok,motivo]=await this.manda(ev);if(fermo)return;if(ok){A.delete(l.id);l.fatto(ev);if(l.che==='vocale'&&this.ancora)break;continue}if(!this.pronto)return;
         const ms=Math.min(600000,a?a.ms*2:8000);A.set(l.id,{ms,dopo:Date.now()+ms,motivo});if(a?.motivo!==motivo)nota(`${l.che}: ${this.n} non accetta, ${motivo}`);if(l.che==='copia'&&!passeggero(motivo)){mem('relayNoCopie',{...noCopie(),[this.n]:Date.now()});nota(`relay ${this.n}: non tiene le copie, resta per i messaggi`);break}if(motivo==='nessuna conferma')break}}while(this.ancora)}
     finally{this.inCorso=false;if(this.pronto&&!fermo&&A.size){const vivi=new Set(lavori(this.n).map(l=>l.id));for(const id of A.keys())if(!vivi.has(id))A.delete(id);
       if(A.size)this.timer=setTimeout(()=>this.svuota(),Math.max(50,Math.min(...[...A.values()].map(a=>a.dopo))-Date.now()))}}}}
@@ -134,10 +134,12 @@ function arriva(ev,via){if(!ev||visti.has(ev.id)&&ev.tags.some(t=>t[1]===io.c))r
     const v=vivi[g.k];if(v&&(v.c>ev.created_at||v.c===ev.created_at&&v.s===s.s))return;const nuovo=!inLinea(g.k);
     vivi[g.k]={t:s.s==='via'?0:Date.now(),c:ev.created_at,s:UMORI[s.s]?s.s:'si',w:s.w};if(nuovo&&s.s!=='via'){batti();suono('entra')}disegna();return}
   const num=Object.keys(cerco).find(n=>cerco[n].t===tag);if(num){let s;try{s=JSON.parse(nip44.decrypt(ev.content,daHex(cerco[num].q)))}catch{return}if(s.k===ev.pubkey&&s.k!==io.k&&buona(s))trovato(num,s,ev.created_at);return}
+  if(ev.kind===KIND&&tag!==io.c){const v=etichettaV(tag);if(v)pezzoArriva(ev,v)}
   if(tag!==io.c)return;
   let x;try{x=JSON.parse(nip44.decrypt(ev.content,nip44.getConversationKey(daHex(io.s),ev.pubkey)))}catch{return}
   if(!x||!verifyEvent(x))return;
   if(x.kind>=23&&x.kind<=28){if(x.pubkey===io.k)return visto(ev.id);if(!arrivaG(x,via)){attesa.push([ev,via]);if(attesa.length>300)attesa.shift();return}if(!salva()){nota('memoria piena: posta di gruppo non salvata, resta sul relay');gruppi=mem('gruppi')||{};msg=leggiMsg();posta=mem('posta')||{};conf=mem('conf')||{};stato();return}visto(ev.id);disegna();spedisciTutto();return}
+  if(x.kind===29){const k=x.pubkey,g=gente[k];if(k===io.k||(mem('no')||[]).includes(k))return visto(ev.id);if(!g){attesa.push([ev,via]);if(attesa.length>300)attesa.shift();return}return bigliettoV(x,g,ev,via)}
   if(!x.tags.some(t=>t[0]==='p'&&t[1]===io.k))return;const di=x.pubkey,g=gente[di];if((mem('no')||[]).includes(di))return visto(ev.id);
   if(x.kind===16||x.kind===17){let s;try{s=JSON.parse(x.content)}catch{return visto(ev.id)}if(s.k!==di||!buona(s)||!H(s.pr))return visto(ev.id);scheda(s,x.kind===16,x.created_at);visto(ev.id);return}
   if(x.kind===19){visto(ev.id);let o;try{o=JSON.parse(x.content)}catch{return}if(g&&H(o.cp)&&custodie[di]!==o.cp&&(custodie[di]||Object.keys(custodie).length<10)){custodie[di]=o.cp;mem('custodie',custodie);nota('custodisco la copia cifrata di '+g.n);RELAY.forEach(z=>mem('copieT_'+z[0],null));canali.forEach(c=>c.copie())}return}
@@ -146,7 +148,7 @@ function arriva(ev,via){if(!ev||visti.has(ev.id)&&ev.tags.some(t=>t[1]===io.c))r
   if(x.kind===18){visto(ev.id);if(g&&!tolti().includes(di))lab(g,x);return}
   if(x.kind!==14&&x.kind!==15)return visto(ev.id);
   if(!g){attesa.push([ev,via]);if(attesa.length>300)attesa.shift();return} // non ancora accettato: resta sul relay e si legge dopo
-  if(x.kind===15){const y=msg.find(q=>q.id===x.content&&q.con===di&&!q.da);if(y&&!y.letto){y.letto=Date.now();if(!salva()){delete y.letto;stato();return}nota(`CONSEGNATO a ${g.n} · ${durata(Math.round((y.letto-y.o)/1000))} dopo l’invio`);disegna()}return visto(ev.id)}
+  if(x.kind===15){const y=msg.find(q=>q.id===x.content&&q.con===di&&!q.da);if(y&&!y.letto){y.letto=Date.now();if(y.vp){testiV.delete(y.id);for(let i=0;i<y.voce.n;i++)buste.delete('v'+y.id+i)}if(!salva()){delete y.letto;stato();return}nota(`CONSEGNATO a ${g.n} · ${durata(Math.round((y.letto-y.o)/1000))} dopo l’invio`);disegna()}return visto(ev.id)}
   const gia=msg.find(q=>q.id===x.id);if(gia){if(gia.da){gia.ric={};buste.delete('r'+gia.id);if(!salva())return}visto(ev.id);spedisciTutto();return} // rispedito: la conferma si era persa
   const ms=+x.tags.find(t=>t[0]==='ms')?.[1],o=ms>0&&ms<9e12?ms:x.created_at*1000,gr=x.tags.find(t=>t[0]==='g')?.[1],q={id:x.id,con:di,t:x.content.slice(0,2000),o,r:Date.now(),...(gr?{g:gr}:{}),da:1,via,ric:{}};
   msg.push(q);if(!salva()){msg=msg.filter(z=>z!==q);nota('memoria piena: messaggio non salvato, resta sul relay');stato();return}
@@ -193,9 +195,9 @@ function lavori(n){const l=[],k='numero_'+n,pubblica=()=>Math.abs(Date.now()-(me
     if(vuole())l.push({id:'16'+k,che:'richiesta',serve:vuole,ev:()=>perLui(G(),mia(G(),16),GIORNO),fatto(ev){(G().chi??={})[n]=ev.created_at*1000;salva();nota('richiesta mandata a '+G().n)}});
     if(deve())l.push({id:'17'+k,che:'risposta',serve:deve,ev:()=>imbusta('17'+k,()=>perLui(G(),mia(G(),17))),fatto(){if(G().risp)G().risp[n]=Date.now();salva()}})}
   for(const y of msg){const g=gente[y.con];if(!g)continue;
-    if(!y.da){const serve=()=>!y.letto&&!(Date.now()-(y.su[n]||0)<RINNOVO);if(serve())l.push({id:'m'+y.id,che:'messaggio',serve,ev:()=>imbusta(y.id,()=>perLui(g,interno(y))),fatto(ev){const prima=!fatto(y.su),rinnovo=y.su[n];y.su[n]=ev.created_at*1000;salva();nota(prima?`copia accettata da ${n} dopo ${sec(Date.now()-y.o)}`:rinnovo?'messaggio non ancora consegnato, copia rinnovata su '+n:'altra copia su '+n);disegna()}})}
+    if(!y.da){const serve=()=>!y.letto&&!(y.vp&&!interoV(y))&&!(Date.now()-(y.su[n]||0)<RINNOVO);if(serve())l.push({id:'m'+y.id,che:'messaggio',serve,ev:()=>imbusta(y.id,()=>perLui(g,y.voce?biglietto(y):interno(y))),fatto(ev){const prima=!fatto(y.su),rinnovo=y.su[n];y.su[n]=ev.created_at*1000;salva();nota(prima?`copia accettata da ${n} dopo ${sec(Date.now()-y.o)}`:rinnovo?'messaggio non ancora consegnato, copia rinnovata su '+n:'altra copia su '+n);disegna()}})}
     else{const serve=()=>daConfermare(y,n);if(serve())l.push({id:'r'+y.id,che:'conferma',serve,ev:()=>imbusta('r'+y.id,()=>perLui(g,finalizeEvent({kind:15,created_at:Math.floor(Date.now()/1000),tags:[['p',g.k],...(y.g?[['g',y.g]]:[])],content:y.id},daHex(io.s)))),fatto(){y.ric[n]=Date.now();salva()}})}}
-  lavoriG(n,l);
+  lavoriG(n,l);lavoriV(n,l);
   // Copie: la mia va su ogni relay, quelle degli amici dove mancano. Agli amici si dice quale custodire.
   if(io.cassa){const cp=chiavi(io.cassa).pk;for(const{k}of Object.values(gente)){const G=()=>gente[k],serve=()=>G()?.pr&&!(G().cus?.pk===cp&&Date.now()-(G().cus[n]||0)<3*GIORNO*1000);
       if(serve()&&mem('copiaV'))l.push({id:'19'+k,che:'custodia',serve,ev:()=>perLui(G(),finalizeEvent({kind:19,created_at:Math.floor(Date.now()/1000),tags:[['p',k]],content:JSON.stringify({cp})},daHex(io.s)),3*GIORNO),fatto(){const g=G();if(g.cus?.pk!==cp)g.cus={pk:cp};g.cus[n]=Date.now();salva()}})}}
@@ -369,16 +371,16 @@ const busta_=()=>{const d=document.createElement('template');d.innerHTML='<svg c
 const dice=y=>y.letto?'Consegnato':!fatto(y.su)?'Solo su questo telefono, non chiudere':Date.now()-copia(y)>7*GIORNO*1000?'Copia scaduta, la rinnovo appena mi collego':'Copia cifrata sul relay, puoi chiudere';
 // Ogni contatto ha la sua bozza, conservata anche se Android chiude la pagina.
 const bozze=mem('bozze')||{};let mostrato=null;const tieni=()=>{if(!mostrato)return;const t=$('#testo').value;if(t)bozze[mostrato]=t;else delete bozze[mostrato];mem('bozze',bozze)};$('#testo').addEventListener('input',tieni);
-function cambiaChat(){if(mostrato===aperto)return;mostrato=aperto;$('#testo').value=bozze[aperto]||'';nonSicuro()}
+function cambiaChat(){if(mostrato===aperto)return;mostrato=aperto;$('#testo').value=bozze[aperto]||'';nonSicuro();fermaV();if(vr&&vr.k!==aperto)buttaReg()}
 let sicuro=0,timerTogli;function nonSicuro(){clearTimeout(timerTogli);sicuro=0;$('#togli').textContent=gruppoDi(aperto)?'Info':'Togli'}
 const quando=q=>Math.min(q.o,q.r||q.o); // un telefono con l'orologio avanti non tiene i suoi messaggi in fondo
 let ultima='';
 function disegna(){if(fermo||!io)return;labVista();vistaScegli();vistaVicini();vistaPg();const stat=k=>inLinea(k)?vivi[k].s:'via',tutti=Object.values(gente),tolti=mem('tolti')||[],l=tutti.filter(g=>!tolti.includes(g.k)).sort((a,b)=>a.n.localeCompare(b.n)),nuovi=k=>msg.filter(q=>q.con===k&&q.da&&!q.v).length;
-  cambiaChat();const g=gente[aperto],G=vivoG(gruppoDi(aperto))&&gruppoDi(aperto),lg=elencoG();let c=0;$('#chat').hidden=!g&&!G;$('#dentro').classList.toggle('parla',!!(g||G));$('#chatFoto').hidden=!G;$('#testo').disabled=$('#modulo button').disabled=!!G&&(G.mio!=='si'||!dentroG(G).length||!!G.m[io.k]?.z);if(G)$('#togli').textContent='Info';if(G&&$('#chatFoto').dataset.f!==G.id+G.fh+!!G.f){$('#chatFoto').dataset.f=G.id+G.fh+!!G.f;$('#chatFoto').replaceChildren(figura(G.f))}
+  cambiaChat();vistaV();const g=gente[aperto],G=vivoG(gruppoDi(aperto))&&gruppoDi(aperto),lg=elencoG();let c=0;$('#chat').hidden=!g&&!G;$('#dentro').classList.toggle('parla',!!(g||G));$('#chatFoto').hidden=!G;$('#testo').disabled=$('#modulo button').disabled=!!G&&(G.mio!=='si'||!dentroG(G).length||!!G.m[io.k]?.z);if(G)$('#togli').textContent='Info';if(G&&$('#chatFoto').dataset.f!==G.id+G.fh+!!G.f){$('#chatFoto').dataset.f=G.id+G.fh+!!G.f;$('#chatFoto').replaceChildren(figura(G.f))}
   if(G)c=chatG(G);
   if(g){const box=$('#msg'),basso=box.scrollHeight-box.scrollTop-box.clientHeight<60||box.dataset.k!==g.k;$('#conChi').textContent=g.n+' · '+(!g.pr?(g.nuovo?'deve accettarti':'aspetto che risponda'):UMORI[stat(g.k)]||'Non in linea');$('#suoNumero').textContent=g.num||'';$('#chiama').hidden=!g.pr;$('#etichetta').textContent='Messaggio per '+g.n;
-    const mm=msg.filter(q=>q.con===g.k).sort((a,b)=>quando(a)-quando(b)).map(y=>{if(y.da&&!y.v&&!document.hidden){y.v=1;c=1}const p=nodo('p','',y.da?'suo':'mio');p.append(nodo('b',(y.da?g.n:io.n)+' ('+ora(y.o)+')'),nodo('span',y.t),nodo('small',y.da?'arrivato '+ora(y.r):dice(y)));return p});
-    box.replaceChildren(...mm);box.dataset.k=g.k;if(basso)box.scrollTop=1e9}
+    const mm=msg.filter(q=>q.con===g.k).sort((a,b)=>quando(a)-quando(b)).map(y=>{if(y.da&&!y.v&&!document.hidden){y.v=1;c=1}const p=nodo('p','',y.da?'suo':'mio');p.append(nodo('b',(y.da?g.n:io.n)+' ('+ora(y.o)+')'),y.voce?nodoV(y):nodo('span',y.t),nodo('small',y.da?'arrivato '+ora(y.r):y.voce?diceV(y):dice(y)));return p});
+    for(const v of Object.values(vociA))if(v.con===g.k)mm.push(nodo('p',`Sta arrivando un vocale di ${tempoV(v.s+.5)}: ${Object.keys(v.ho).length} di ${v.n}`,'sys'));box.replaceChildren(...mm);box.dataset.k=g.k;if(basso)box.scrollTop=1e9}
   if(c)salva();
   const tot=l.reduce((n,g)=>n+nuovi(g.k),0)+lg.reduce((n,G)=>n+nuoviG(G),0);cartello();document.title=(tot?`(${tot}) `:'')+'Io Ti Vedo';
   const firma=JSON.stringify([l.map(g=>[g.k,g.n,stat(g.k),nuovi(g.k),g.num,!g.pr]),aperto,umore,chiede,cerco,mem('collegato'),vecchi,Object.values(gruppi).map(G=>[G.id,G.mio,G.v,G.fh,!!G.f,Object.keys(G.m).length,nuoviG(G)])]);if(firma===ultima)return;ultima=firma;striscia();
@@ -452,7 +454,7 @@ $('#indietro').onclick=()=>{if(history.state?.chat)history.back();else{aperto=nu
 $('#testo').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&matchMedia('(hover:hover)').matches){e.preventDefault();$('#modulo').requestSubmit()}};
 // Un messaggio parte sempre da qui, anche quello che dice della chiamata senza risposta.
 function scrivi(g,t){const y={con:g.k,t:t.slice(0,2000),o:Date.now(),su:{}};y.id=interno(y).id;msg.push(y);if(!salva()){msg.pop();stato();return false}nota('messaggio scritto a '+g.n);spedisciTutto();return true}
-$('#modulo').onsubmit=e=>{e.preventDefault();const t=$('#testo').value.trim(),g=gente[aperto],G=gruppoDi(aperto);if(!t||!(G?scriviG(G,t):g&&scrivi(g,t)))return;suono('invio');$('#testo').value='';tieni();disegna()};
+$('#modulo').onsubmit=e=>{e.preventDefault();const t=$('#testo').value.trim(),g=gente[aperto],G=gruppoDi(aperto);if(!t||!(G?scriviG(G,t):g&&scrivi(g,t)))return;suono('invio');$('#testo').value='';tieni();vistaV();disegna()};
 /* ---------- gruppi ----------
    Nessuno tiene il gruppo al posto degli altri. Chi lo amministra firma la carta del gruppo (nome, foto, membri) e la manda a ognuno; i messaggi partono da chi scrive,
    una busta cifrata per ogni membro, come nelle chat a due. Per i relay sono buste qualunque: non sanno che c'e' un gruppo, ne' chi ne fa parte.
@@ -564,6 +566,65 @@ $('#gruppoRinomina').onclick=()=>{const G=gruppi[pg?.id],n=$('#gruppoNome').valu
 $('#gruppoFatto').onclick=()=>{const n=$('#gruppoNome').value.trim().slice(0,40),G=gruppi[pg?.id],chi=[...pg.scelti];if(!G&&!n){$('#gruppoEsito').textContent='Manca il nome del gruppo.';$('#gruppoNome').focus();return}if(!chi.length){$('#gruppoEsito').textContent='Scegli almeno un amico.';return}
   if(G){pg.scelti.clear();invitaIn(G,chi);$('#gruppoEsito').textContent='Invito mandato.';return vistaPg()}const N=creaGruppo(n,pg.f,chi);chiudiPg();apriG(N)};
 $('#gruppoEsci').onclick=()=>{const G=gruppi[pg?.id];if(!G)return;if(!pg.sicuro){pg.sicuro=1;$('#gruppoEsci').textContent=G.mio==='fuori'?'Sicuro? Si cancellano i messaggi':'Sicuro? Esci e cancelli i messaggi';return}chiudiPg();aperto=null;esciDaG(G);history.go(-2)};
+/* ---------- messaggi vocali ----------
+   L'audio si taglia in pezzi cifrati con una chiave usata solo per quel vocale e lasciati sul relay sotto un'etichetta a caso: il relay non sa di chi sono.
+   Quando i pezzi ci sono tutti parte il biglietto (29), dentro la busta normale, con etichetta, chiave e impronte. Chi riceve scarica solo allora, una volta sola,
+   controlla ogni pezzo, lo salva e manda la ricevuta di sempre (15). L'audio sta nell'archivio del telefono, non nella copia con la password. */
+const PEZZO=+Q0.get('pezzo')||27600,PEZZI=14,MAXV=(+Q0.get('maxv')||120),COPIEV=3,TIPIV=['audio/webm;codecs=opus','audio/ogg;codecs=opus'],b64=b=>{let x='';for(let i=0;i<b.length;i+=8192)x+=String.fromCharCode(...b.subarray(i,i+8192));return btoa(x)},caso=n=>hex(crypto.getRandomValues(new Uint8Array(n))),improntaV=d=>hex(sha256(T(d))).slice(0,32);
+const audioDi=id=>db('readonly',o=>o.get('voce_'+id)),testiV=new Map(),riservaV=new Map();
+const interoV=y=>Object.keys(y.vp).length===y.voce.n&&Object.values(y.vp).every(fatto);
+async function scriviVoce(g,byte,m,s){const d=b64(byte),p=[];for(let i=0;i<d.length;i+=PEZZO)p.push(d.slice(i,i+PEZZO));if(p.length>PEZZI)throw Error('vocale troppo lungo');const id=caso(16);await db('readwrite',o=>o.put(byte,'voce_'+id));
+  const y={id,con:g.k,t:'',o:Date.now(),su:{},voce:{s,m,n:p.length,T:caso(16),q:caso(32),h:p.map(improntaV)},vp:Object.fromEntries(p.map((_,i)=>[i,{}]))};testiV.set(id,p);msg.push(y);if(!salva()){msg.pop();stato();return false}nota(`vocale di ${s} s per ${g.n}: ${p.length} pezzi`);spedisciTutto();return true}
+const biglietto=y=>eventoG({kind:29,t:Math.floor(y.o/1000),x:JSON.stringify({id:y.id,a:y.con,o:y.o,...y.voce})});
+async function pezzoV(y,i){let p=testiV.get(y.id);if(!p){let b;try{b=await audioDi(y.id)}catch{return null}if(!b){if(!y.perso){y.perso=1;salva();disegna()}return null}const d=b64(b);p=y.voce.h.map((_,j)=>d.slice(j*PEZZO,j*PEZZO+PEZZO));if(improntaV(p[i])!==y.voce.h[i]){y.perso=1;salva();disegna();return null}testiV.set(y.id,p)}
+  return imbusta('v'+y.id+i,()=>busta(y.voce.T,JSON.stringify({i,d:p[i]}),daHex(y.voce.q),generateSecretKey()))}
+// Bastano tre copie di ogni pezzo, sui relay che hanno tutti. Ognuno comincia da un punto diverso, cosi' lavorano insieme.
+function lavoriV(n,l){const io_n=RELAY.findIndex(r=>r[0]===n),di=x=>x&&(BASE.some(b=>b[0]===x[0])||diComune(x)),mioR=di(RELAY[io_n])||!canali.some((c,i)=>c.pronto&&di(RELAY[i]));if(!mioR)return;
+  for(const y of msg)if(y.vp&&!y.letto&&!y.perso)for(let j=0;j<y.voce.n;j++){const i=(j+io_n*Math.ceil(y.voce.n/3))%y.voce.n,k=y.id+i;
+    const serve=()=>{if(y.letto||y.perso)return false;const v=y.vp[i],ora_=Date.now(),r=riservaV.get(k)||{};if(ora_-(v[n]||0)<RINNOVO)return false;return new Set([...Object.keys(v).filter(x=>ora_-v[x]<RINNOVO),...Object.keys(r).filter(x=>x!==n&&ora_-r[x]<70000)]).size<COPIEV};
+    if(serve())l.push({id:'v'+k,che:'vocale',serve,ev:()=>{riservaV.set(k,{...(riservaV.get(k)||{}),[n]:Date.now()});return pezzoV(y,i)},fatto(ev){y.vp[i][n]=ev.created_at*1000;const r=riservaV.get(k);if(r)delete r[n];salva();if(interoV(y)&&!fatto(y.su))canali.forEach(c=>c.svuota());disegna()}})}}
+const diceV=y=>y.perso&&!y.letto&&!interoV(y)?'Non è partito: l’audio non è su questo telefono':y.letto||fatto(y.su)?dice(y)+(!y.letto&&vivi[y.con]?.w<'059'?'. '+gente[y.con].n+' deve premere «Aggiorna» per sentirlo':''):`Spedisco il vocale: ${Object.values(y.vp).filter(fatto).length} di ${y.voce.n}, non chiudere`;
+/* arrivo */
+let vociA=mem('vociA')||{},codaV=Promise.resolve();
+function bigliettoV(x,g,ev,via){let o;try{o=JSON.parse(x.content)}catch{return visto(ev.id)}
+  if(o.a!==io.k||!/^[0-9a-f]{32}$/.test(o.id)||!/^[0-9a-f]{32}$/.test(o.T)||!H(o.q)||!TIPIV.includes(o.m)||!(o.s>0&&o.s<=600)||!Array.isArray(o.h)||o.h.length!==o.n||!(o.n>0&&o.n<=PEZZI)||!o.h.every(z=>/^[0-9a-f]{32}$/.test(z))||!(o.o>0&&o.o<9e12))return visto(ev.id);
+  const gia=msg.find(q=>q.id===o.id);if(gia){if(gia.da&&gia.con===g.k){gia.ric={};buste.delete('r'+gia.id);if(!salva())return}visto(ev.id);spedisciTutto();return}
+  if(!vociA[o.id]){if(Object.keys(vociA).length>=60)return;vociA[o.id]={id:o.id,con:g.k,s:Math.round(o.s*10)/10,m:o.m,n:o.n,T:o.T,q:o.q,h:o.h,o:o.o,t:Date.now(),via,ho:{}};if(!mem('vociA',vociA)){delete vociA[o.id];return}nota('vocale in arrivo da '+g.n)}
+  visto(ev.id);canali.forEach(c=>c.segui());disegna()}
+const etichettaV=tag=>Object.values(vociA).find(v=>v.T===tag);
+function pezzoArriva(ev,v){codaV=codaV.then(async()=>{if(fermo||vociA[v.id]!==v)return;let o;try{o=JSON.parse(nip44.decrypt(ev.content,daHex(v.q)))}catch{return}if(!Number.isInteger(o.i)||o.i<0||o.i>=v.n||v.ho[o.i]||typeof o.d!=='string'||improntaV(o.d)!==v.h[o.i])return;
+    await db('readwrite',z=>z.put(o.d,`vp_${v.id}_${o.i}`));v.ho[o.i]=1;mem('vociA',vociA);disegna();if(Object.keys(v.ho).length<v.n)return;
+    const p=[];for(let i=0;i<v.n;i++){const d=await db('readonly',z=>z.get(`vp_${v.id}_${i}`));if(!d){delete v.ho[i];mem('vociA',vociA);v.T&&canali.forEach(c=>{if(c.segue){c.segue.a='';c.segui()}});return}p.push(d)}
+    const b=Uint8Array.from(atob(p.join('')),c=>c.charCodeAt(0));await db('readwrite',z=>z.put(b,'voce_'+v.id));if(fermo||msg.some(q=>q.id===v.id))return;
+    const q={id:v.id,con:v.con,t:'',voce:{s:v.s,m:v.m},o:v.o,r:Date.now(),da:1,via:v.via,ric:{}};msg.push(q);if(!salva()){msg=msg.filter(z=>z!==q);stato();return}
+    delete vociA[v.id];mem('vociA',vociA);torna(v.con);suono('arrivo');nota(`VOCALE RICEVUTO da ${gente[v.con]?.n}: ${v.s} s in ${sec(Date.now()-v.t)}`);canali.forEach(c=>c.segui());disegna();spedisciTutto();for(let i=0;i<v.n;i++)await db('readwrite',z=>z.delete(`vp_${v.id}_${i}`))
+  }).catch(e=>nota('vocale: '+errore(e)))}
+// Via l'audio dei messaggi che non ci sono piu', e i vocali mai arrivati per intero dopo un mese.
+async function pulisciV(){try{for(const k in vociA)if(Date.now()-vociA[k].t>30*GIORNO*1000)delete vociA[k];mem('vociA',vociA);const c=new Set(msg.filter(q=>q.voce).map(q=>'voce_'+q.id));for(const k of await db('readonly',o=>o.getAllKeys()))if(typeof k==='string'&&(k.startsWith('voce_')&&!c.has(k)&&!msg.some(q=>'voce_'+q.id===k)&&!vociA[k.slice(5)]||k.startsWith('vp_')&&!vociA[k.split('_')[1]]))await db('readwrite',o=>o.delete(k))}catch(e){nota('pulizia vocali: '+errore(e))}}
+/* ascolto */
+let suonaV=null,ultimoV=null;const posV=new Map(),nodiV=new Map(),tempoV=s=>mmss(Math.max(0,Math.floor(s))),doveV=y=>suonaV?.y===y?Math.min(y.voce.s,suonaV.da+suonaV.ctx.currentTime-suonaV.t0):posV.get(y.id)||0;
+function fermaV(fine){const a=suonaV;if(!a)return;posV.set(a.y.id,fine?0:doveV(a.y));suonaV=null;a.src.onended=null;try{a.src.stop()}catch{}aggiornaV(a.y)}
+const apriAudio=async(b)=>new OfflineAudioContext(1,1,48000).decodeAudioData(b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength));
+async function ascoltaV(y){if(suonaV?.y===y)return fermaV();fermaV();const x=nodiV.get(y.id);try{ac??=new AudioContext();if(ac.state!=='running')await ac.resume();if(ultimoV?.id!==y.id){const b=await audioDi(y.id);if(!b){x.t.textContent='L’audio è rimasto sull’altro telefono';x.manca=1;return}ultimoV={id:y.id,buf:await apriAudio(b)}}
+    if(suonaV||inChiamata())return;let da=posV.get(y.id)||0;if(da>=ultimoV.buf.duration-.1)da=0;const src=ac.createBufferSource();src.buffer=ultimoV.buf;src.connect(ac.destination);suonaV={y,src,da,t0:ac.currentTime,ctx:ac};src.onended=()=>fermaV(true);src.start(0,da);if(y.da&&!y.asc){y.asc=1;salva()}aggiornaV(y)}catch(e){nota('ascolto: '+errore(e));x.t.textContent='Non riesco a leggere questo vocale';x.manca=1}}
+function aggiornaV(y){const x=nodiV.get(y.id);if(!x||x.manca)return;const su=suonaV?.y===y,p=doveV(y);x.b.textContent=su?'❚❚':'►';x.b.setAttribute('aria-label',su?'Ferma':'Ascolta');if(!x.tira)x.r.value=p;x.t.textContent=(su||p?tempoV(p)+' / ':'')+tempoV(y.voce.s+.5)+(y.da&&!y.asc?' · da ascoltare':'')}
+function nodoV(y){let x=nodiV.get(y.id);if(!x){const e=nodo('div','','voce'),b=nodo('button',''),r=document.createElement('input'),t=nodo('span','');b.type='button';r.type='range';r.min=0;r.max=y.voce.s;r.step=.1;r.setAttribute('aria-label','Punto del vocale');x={e,b,r,t};nodiV.set(y.id,x);e.append(b,r,t);b.onclick=()=>ascoltaV(msg.find(q=>q.id===y.id)||y);
+    r.oninput=()=>{x.tira=1};r.onchange=()=>{x.tira=0;const z=msg.find(q=>q.id===y.id)||y,su=suonaV?.y===z,dove=+r.value;fermaV();posV.set(z.id,dove);su?ascoltaV(z):aggiornaV(z)}}aggiornaV(y);return x.e}
+/* registrazione: si tocca, si parla, si invia */
+let vr=null;const puoV=()=>!!globalThis.MediaRecorder&&!!navigator.mediaDevices&&TIPIV.some(t=>MediaRecorder.isTypeSupported(t));
+function vistaV(){const g=gente[aperto],t=$('#testo').value.trim(),v=!!g?.pr&&!t&&puoV();$('#vocale').hidden=!v;$('#modulo button').hidden=v;$('#registra').hidden=!vr;$('#modulo').hidden=!!vr;if(!vr)return;const f=vr.fase;$('#regTesto').textContent=vr.errore||(f==='apro'?'Apro il microfono…':f==='invio'?'Preparo il vocale…':(f==='parla'?'● ':'')+tempoV(vr.s||0)+(f==='ferma'?vr.pieno?' · due minuti sono il massimo':' · fermo, premi Invia':''));$('#regInvia').hidden=!!vr.errore;$('#regInvia').disabled=f==='apro'||f==='invio';$('#regNo').textContent=vr.errore?'Chiudi':'Cancella'}
+const stopMic=v=>{clearInterval(v.giro);v.mic?.getTracks().forEach(t=>t.stop());v.ctx?.close().catch(()=>{});v.ctx=null};
+async function registra(){const g=gente[aperto];if(!g?.pr||vr||inChiamata()||prova&&!prova.fine)return;fermaV();const v=vr={k:g.k,fase:'apro',pezzi:[],peso:0};vistaV();
+  try{v.mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}});if(vr!==v)return stopMic(v);v.m=TIPIV.find(t=>MediaRecorder.isTypeSupported(t));v.r=new MediaRecorder(v.mic,{mimeType:v.m,audioBitsPerSecond:14000});v.r.ondataavailable=e=>{if(e.data.size){v.pezzi.push(e.data);v.peso+=e.data.size}};v.finito=new Promise(ok=>v.r.onstop=ok);v.mic.getAudioTracks()[0].onended=()=>fermaReg(v);
+    v.r.start(500);v.t0=performance.now();v.fase='parla';v.ctx=new AudioContext();const an=v.ctx.createAnalyser();an.fftSize=512;v.ctx.createMediaStreamSource(v.mic).connect(an);const d=new Float32Array(512);
+    v.giro=setInterval(()=>{if(v.fase!=='parla')return;v.s=(performance.now()-v.t0)/1000;an.getFloatTimeDomainData(d);let e=0;for(const x of d)e+=x*x;$('#regLivello').style.width=Math.min(100,Math.sqrt(e/512)*400)+'%';if(v.s>=MAXV||v.peso>PEZZO*.75*(PEZZI-1)){v.pieno=1;fermaReg(v)}else if(document.hidden||inChiamata())fermaReg(v);vistaV()},100);vistaV()}
+  catch(e){nota('microfono: '+errore(e));stopMic(v);if(vr===v){v.errore=ERR[e.name]||'Non riesco a registrare.';vistaV()}}}
+function fermaReg(v){if(v.fase!=='parla')return;v.s=(performance.now()-v.t0)/1000;v.fase='ferma';if(v.r.state!=='inactive')v.r.stop();stopMic(v);$('#regLivello').style.width=0;vistaV()}
+function buttaReg(){const v=vr;vr=null;if(v){if(v.r?.state==='recording')v.r.stop();stopMic(v)}vistaV()}
+async function inviaReg(){const v=vr;if(!v||v.fase==='apro'||v.fase==='invio')return;fermaReg(v);if(v.s<.7){v.errore='Troppo corto: tocca «Vocale», parla, poi «Invia».';return vistaV()}v.fase='invio';vistaV();
+  try{await v.finito;const b=new Uint8Array(await new Blob(v.pezzi).arrayBuffer()),a=await apriAudio(b),s=Math.round(a.duration*10)/10,g=gente[v.k];if(vr!==v)return;if(!g||!await scriviVoce(g,b,v.m,s))throw Error('memoria piena');suono('invio');if(vr===v)vr=null;vistaV();disegna();$('#msg').scrollTop=1e9}
+  catch(e){nota('vocale: '+errore(e));v.fase='ferma';v.errore='Non sono riuscito a preparare il vocale.';vistaV()}}
+$('#vocale').onclick=registra;$('#regNo').onclick=buttaReg;$('#regInvia').onclick=inviaReg;$('#testo').addEventListener('input',vistaV);setInterval(()=>{if(!suonaV)return;if(inChiamata()||fermo)fermaV();else aggiornaV(suonaV.y)},200);
 /* ---------- icona, inviti, aggiornamenti: tutto senza istruzioni ---------- */
 // Se la pagina ha cambiato indirizzo, l'app va riproposta: quella installata prima era un'altra.
 const percorso=location.pathname.replace(/index\.html$/,'');
@@ -710,5 +771,5 @@ if(history.state||location.search)history.replaceState(null,'',location.pathname
   if(document.hidden)await new Promise(r=>document.addEventListener('visibilitychange',function f(){if(!document.hidden){document.removeEventListener('visibilitychange',f);r()}}));
   const riprendi=()=>{if(fermo&&!document.hidden&&$('#passato').hidden&&$('#altrove').hidden)location.reload()};document.addEventListener('visibilitychange',riprendi);addEventListener('focus',riprendi);addEventListener('pageshow',e=>{if(e.persisted)riprendi()});
   if(navigator.locks)await new Promise(ok=>{navigator.locks.request('oicq15',{steal:true},()=>{ok();return new Promise(()=>{})}).catch(()=>{fermo=true;$('#dentro').hidden=true;$('#ingresso').hidden=true;$('#doppia').hidden=false;tor_?.then(c=>c.close()).catch(()=>{});for(const c of canali){c.pronto=false;c.sveglia?.()}})});
-  io=mem('io');gente=mem('gente')||{};msg=leggiMsg();cerco=mem('cerco')||{};chiede=mem('chiede')||{};gruppi=mem('gruppi')||{};posta=mem('posta')||{};conf=mem('conf')||{};Object.assign(bozze,mem('bozze')||{});
-  await ripulisci();if(PASSA)return arrivo(PASSA);if(localStorage.oicq15_altrove==='2'&&io?.cassa){rientra(io.cassa);return}if(mem('altrove')&&io){ferma();mostraAltrove();return}await caricaScorte();if(mem('passato')){ferma();mostraPassato();return}if(io)parti()})();
+  io=mem('io');gente=mem('gente')||{};msg=leggiMsg();cerco=mem('cerco')||{};chiede=mem('chiede')||{};gruppi=mem('gruppi')||{};posta=mem('posta')||{};conf=mem('conf')||{};vociA=mem('vociA')||{};Object.assign(bozze,mem('bozze')||{});
+  await ripulisci();if(PASSA)return arrivo(PASSA);if(localStorage.oicq15_altrove==='2'&&io?.cassa){rientra(io.cassa);return}if(mem('altrove')&&io){ferma();mostraAltrove();return}await caricaScorte();if(mem('passato')){ferma();mostraPassato();return}if(io){parti();setTimeout(pulisciV,20000)}})();
