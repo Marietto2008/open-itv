@@ -9,7 +9,7 @@ const BASE=[['oxtr','ws://oxtrdevav64z64yb7x6rjg4ntzqjhedm5b5zjqulugknhzr46ny2qb
 // Tre relay comuni, con l'indirizzo pubblicato dal gestore stesso (26-12-2026). Con gnostr2 fanno quattro: chi riesce su almeno tre ne ha sempre due in comune con chiunque altro.
 // Non si danno per buoni: ogni telefono li prova prima di usarli, e hanno un posto loro che gli altri non possono occupare.
 const COMUNI=['ws://paresiah7gsmksmsmisnrd5ujfyay4u4daq6wrkyo3qdltfs6rcyywyd.onion','ws://sprfrnsx2nhyc6mkkb4hi2hauq7kd3ckudkj3v7djbw4wopqfcotw4id.onion','ws://gpatxsm6gqqehe4i7ibqihhtannmhzxrj3zcp7vxrresj4hpeypdrdyd.onion'];
-const Q0=new URLSearchParams(location.search),VERSIONE='057',KIND=4243,VIVO=24243,GIORNO=86400;
+const Q0=new URLSearchParams(location.search),VERSIONE='058',KIND=4243,VIVO=24243,GIORNO=86400;
 const hex=b=>[...b].map(x=>x.toString(16).padStart(2,'0')).join(''),daHex=h=>Uint8Array.from(h.match(/../g),x=>parseInt(x,16)),H=x=>/^[0-9a-f]{64}$/.test(x);
 let pieno=false; // il telefono non accetta piu' dati: si dice, e non si conferma niente che non sia stato salvato
 let fermo=false; // un'altra finestra ha preso il posto di questa: non scrivere piu' niente
@@ -689,9 +689,11 @@ $('#invita').onclick=invitaCon($('#invita'));$('#invita2').onclick=invitaCon($('
 // Si aggiorna solo quando la persona preme il bottone. Un controllo automatico farebbe sapere a chi ospita la pagina a che ora si e' in linea e per quanto.
 // La novita' si viene a sapere dagli amici, attraverso Tor: il loro battito dice che versione hanno. Vale solo come invito a premere: la pagina arriva sempre e soltanto dal suo sito.
 let novita=false,aggiornando=false;const dicoA=t=>{$('#aggiornaTesto').textContent=t||(novita?'C’è una versione nuova: premi Aggiorna':'Premilo spesso per avere sempre l’ultima versione');$('#aggiornaBox').classList.toggle('nuova',novita)};
-function versioneAmico(v){if(novita||!/^\d{3}$/.test(v)||v<=VERSIONE)return;novita=true;dicoA()}
+// Se il sito non da' ancora la versione dell'amico, premere non serve: l'avviso tace per dieci minuti, poi un'ora, poi sei. Senno' il battito dell'amico lo riaccende ogni minuto.
+let vAmico='';function versioneAmico(v){if(!/^\d{3}$/.test(v)||v<=VERSIONE)return;if(v>vAmico)vAmico=v;const z=mem('taci');if(novita||aggiornando||z?.v>=v&&Date.now()<z.fino)return;novita=true;dicoA()}
+function taci(v){const z=mem('taci'),n=z?.v===v?Math.min(z.n+1,2):0;mem('taci',{v,n,fino:Date.now()+[10,60,360][n]*60000});novita=false}
 async function aggiorna(){if(aggiornando||fermo||!io)return;if(inChiamata()||prova&&!prova.fine)return dicoA('Prima finisci la chiamata');aggiornando=true;$('#aggiorna').disabled=true;dicoA('Controllo…');let t='';try{const x=await fetch('versione.txt?'+Date.now(),{cache:'no-store'});if(!x.ok)throw 0;const v=(await x.text()).trim();if(!/^[0-9a-z]{1,12}$/.test(v))throw 0;
-    if(v===VERSIONE){novita=false;t='Hai già l’ultima versione, la '+v}else{const y=await fetch(location.pathname+'?v='+v,{cache:'reload'});if(!y.ok||!(await y.text()).includes(JSON.stringify(v)))t='La versione '+v+' sta arrivando: riprova fra qualche minuto';else if(inChiamata())t='Prima finisci la chiamata';else{dicoA('Aggiorno alla '+v+'…');nota('aggiorno alla '+v);await fetch('index.html',{cache:'reload'}).catch(()=>{});for(let i=0;i<50&&canali.some(c=>c.inCorso);i++)await dorme(100);location.replace(location.pathname+'?v='+v);return}}}
+    if(v<=VERSIONE){if(vAmico>VERSIONE){taci(vAmico);t=`Un amico ha già la ${vAmico}, ma questo sito dà ancora la ${v}. Riprova più tardi`}else{novita=false;t='Hai già l’ultima versione, la '+VERSIONE}}else{const y=await fetch(location.pathname+'?v='+v,{cache:'reload'});if(!y.ok||!(await y.text()).includes(JSON.stringify(v))){taci(v>vAmico?v:vAmico);t='La versione '+v+' sta arrivando: riprova fra qualche minuto'}else if(inChiamata())t='Prima finisci la chiamata';else{dicoA('Aggiorno alla '+v+'…');nota('aggiorno alla '+v);for(const u of new Set([location.pathname,new URL('index.html',location.href).pathname]))await fetch(u,{cache:'reload'}).catch(()=>{});for(let i=0;i<50&&canali.some(c=>c.inCorso);i++)await dorme(100);location.replace(location.pathname+'?v='+v);return}}}
   catch{t='Non riesco a controllare: riprova fra poco'}aggiornando=false;$('#aggiorna').disabled=false;dicoA(t);setTimeout(()=>{if(!aggiornando)dicoA()},6000)}
 $('#aggiorna').onclick=aggiorna;dicoA();
 /* ---------- ingresso ---------- */
