@@ -6,4 +6,5 @@ Messaggi cifrati fra telefoni, dal browser e attraverso Tor.
 
 - Motore Tor: [webtor-rs](https://github.com/andrewtheguy/webtor-rs) 0.0.1-alpha.27, licenza MIT (`tor/LICENSE`)
 - Firme e cifratura: nostr-tools e @noble (NIP-44)
-- Ognuno ha un numero ricavato dalla propria chiave. Nel link non c’è niente di segreto.
+- Ognuno ha un numero ricavato dalla propria chiave.
+- Nel link non c’è niente di segreto.
