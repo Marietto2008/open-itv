@@ -1,0 +1,31 @@
+# A ogni pubblicazione avvisa statichost.eu, che riscarica il progetto e ricostruisce la copia.
+# Poi aspetta e controlla che la copia dia davvero la stessa versione: se resta indietro, il lavoro risulta fallito.
+name: Copia su statichost
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: statichost
+  cancel-in-progress: true
+jobs:
+  avvisa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Chiede la ricostruzione
+        run: curl -fsS --retry 3 -X POST https://builder.statichost.eu/io-ti-vedo
+      - name: Controlla la versione pubblicata
+        run: |
+          voluta=$(tr -d '[:space:]' < versione.txt)
+          for i in $(seq 1 40); do
+            vista=$(curl -fsS "https://io-ti-vedo.statichost.page/versione.txt?$(date +%s)" | tr -d '[:space:]' || true)
+            echo "voluta $voluta, vista $vista"
+            [ "$vista" = "$voluta" ] && exit 0
+            sleep 15
+          done
+          echo "::error::statichost dà ancora la $vista invece della $voluta"
+          exit 1
