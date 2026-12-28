@@ -9,7 +9,7 @@ const BASE=[['oxtr','ws://oxtrdevav64z64yb7x6rjg4ntzqjhedm5b5zjqulugknhzr46ny2qb
 // Tre relay comuni, con l'indirizzo pubblicato dal gestore stesso (26-12-2026). Con gnostr2 fanno quattro: chi riesce su almeno tre ne ha sempre due in comune con chiunque altro.
 // Non si danno per buoni: ogni telefono li prova prima di usarli, e hanno un posto loro che gli altri non possono occupare.
 const COMUNI=['ws://paresiah7gsmksmsmisnrd5ujfyay4u4daq6wrkyo3qdltfs6rcyywyd.onion','ws://sprfrnsx2nhyc6mkkb4hi2hauq7kd3ckudkj3v7djbw4wopqfcotw4id.onion','ws://gpatxsm6gqqehe4i7ibqihhtannmhzxrj3zcp7vxrresj4hpeypdrdyd.onion'];
-const Q0=new URLSearchParams(location.search),VERSIONE='061',KIND=4243,VIVO=24243,GIORNO=86400;
+const Q0=new URLSearchParams(location.search),VERSIONE='062',KIND=4243,VIVO=24243,GIORNO=86400;
 const hex=b=>[...b].map(x=>x.toString(16).padStart(2,'0')).join(''),daHex=h=>Uint8Array.from(h.match(/../g),x=>parseInt(x,16)),H=x=>/^[0-9a-f]{64}$/.test(x);
 let pieno=false; // il telefono non accetta piu' dati: si dice, e non si conferma niente che non sia stato salvato
 let fermo=false; // un'altra finestra ha preso il posto di questa: non scrivere piu' niente
@@ -278,7 +278,7 @@ let provaFilo=false;async function reggi(){if(!io||fermo||!sfondo()||inPausa||te
         try{m.setPositionState({duration:Infinity,playbackRate:1,position:0})}catch{}}}
     await filo.play()}catch(e){if(e.name!=='NotAllowedError')nota('sottofondo: '+errore(e))}finally{provaFilo=false;vistaSfondo()}}
 // Il cartello nella tendina dice in silenzio che cosa succede.
-let scritto='';function cartello(){if(!filo||!navigator.mediaSession||!globalThis.MediaMetadata)return;const n=msg.filter(q=>q.da&&!q.v&&(gente[q.con]||vivoG(gruppoDi(q.con)))).length,p=chiamata,t=p&&!p.fine&&p.fase==='squilla'?p.g.n+' ti sta chiamando':n?(n===1?'1 messaggio nuovo':n+' messaggi nuovi'):tenuto()?'Sei in linea':'In pausa';if(t===scritto)return;scritto=t;
+let scritto='';function cartello(){if(!filo||!navigator.mediaSession||!globalThis.MediaMetadata)return;const n=msg.filter(q=>q.da&&!q.v&&(gente[q.con]||vivoG(gruppoDi(q.con)))).length,p=chiamata,t=p&&!p.fine&&p.fase==='squilla'?p.g.n+' ti sta chiamando':n?(n===1?'1 messaggio nuovo':n+' messaggi nuovi'):tenuto()?'Sei collegato a Open-ITV':'In pausa';if(t===scritto)return;scritto=t;
   navigator.mediaSession.metadata=new MediaMetadata({title:t,artist:'Io Ti Vedo',artwork:[{src:new URL('icone/512.png',location.href).href,sizes:'512x512',type:'image/png'}]})}
 function vistaSfondo(){$('#sfondo').textContent='Resta in linea con la pagina ridotta: '+(sfondo()?'sì':'no');$('#sfondo').setAttribute('aria-pressed',sfondo())}
 $('#sfondo').onclick=()=>{const v=!sfondo();mem('sfondo',v?1:0);inPausa=false;if(v)reggi();else filo?.pause();vistaSfondo()};vistaSfondo();
