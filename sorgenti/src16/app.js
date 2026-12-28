@@ -9,7 +9,7 @@ const BASE=[['oxtr','ws://oxtrdevav64z64yb7x6rjg4ntzqjhedm5b5zjqulugknhzr46ny2qb
 // Tre relay comuni, con l'indirizzo pubblicato dal gestore stesso (26-12-2026). Con gnostr2 fanno quattro: chi riesce su almeno tre ne ha sempre due in comune con chiunque altro.
 // Non si danno per buoni: ogni telefono li prova prima di usarli, e hanno un posto loro che gli altri non possono occupare.
 const COMUNI=['ws://paresiah7gsmksmsmisnrd5ujfyay4u4daq6wrkyo3qdltfs6rcyywyd.onion','ws://sprfrnsx2nhyc6mkkb4hi2hauq7kd3ckudkj3v7djbw4wopqfcotw4id.onion','ws://gpatxsm6gqqehe4i7ibqihhtannmhzxrj3zcp7vxrresj4hpeypdrdyd.onion'];
-const Q0=new URLSearchParams(location.search),VERSIONE='060',KIND=4243,VIVO=24243,GIORNO=86400;
+const Q0=new URLSearchParams(location.search),VERSIONE='061',KIND=4243,VIVO=24243,GIORNO=86400;
 const hex=b=>[...b].map(x=>x.toString(16).padStart(2,'0')).join(''),daHex=h=>Uint8Array.from(h.match(/../g),x=>parseInt(x,16)),H=x=>/^[0-9a-f]{64}$/.test(x);
 let pieno=false; // il telefono non accetta piu' dati: si dice, e non si conferma niente che non sia stato salvato
 let fermo=false; // un'altra finestra ha preso il posto di questa: non scrivere piu' niente
@@ -273,7 +273,9 @@ function onda(){const hz=8000,n=hz*30,b=new DataView(new ArrayBuffer(44+n*2)),t=
   for(let i=0;i<n;i++)b.setInt16(44+i*2,Math.round(Math.sin(2*Math.PI*30*i/hz)*110),true);return URL.createObjectURL(new Blob([b],{type:'audio/wav'}))}
 let provaFilo=false;async function reggi(){if(!io||fermo||!sfondo()||inPausa||tenuto()||provaFilo||document.hidden||!mem('collegato'))return;provaFilo=true;try{if(!filo){filo=new Audio(onda());filo.loop=true;
       filo.addEventListener('pause',()=>{if(fermo||inPausa||!sfondo())return;nota('sottofondo interrotto da un’altra app');if(document.hidden)batti(true)});filo.addEventListener('playing',()=>{nota('sottofondo attivo');batti();cartello();vistaSfondo()});
-      const m=navigator.mediaSession;if(m){const su=(a,f)=>{try{m.setActionHandler(a,f)}catch{}},basta=()=>{inPausa=true;filo.pause();nota('sottofondo messo in pausa');if(document.hidden)batti(true);cartello();vistaSfondo()};su('pause',basta);su('stop',basta);su('play',()=>{inPausa=false;filo.play().catch(()=>{});batti()})}}
+      const m=navigator.mediaSession;if(m){const su=(a,f)=>{try{m.setActionHandler(a,f)}catch{}},basta=()=>{inPausa=true;filo.pause();nota('sottofondo messo in pausa');if(document.hidden)batti(true);cartello();vistaSfondo()};su('pause',basta);su('stop',basta);su('play',()=>{inPausa=false;filo.play().catch(()=>{});batti()});
+        // Durata infinita, come una diretta: Android non disegna la barra che scorre e Chrome toglie i tasti avanti e indietro.
+        try{m.setPositionState({duration:Infinity,playbackRate:1,position:0})}catch{}}}
     await filo.play()}catch(e){if(e.name!=='NotAllowedError')nota('sottofondo: '+errore(e))}finally{provaFilo=false;vistaSfondo()}}
 // Il cartello nella tendina dice in silenzio che cosa succede.
 let scritto='';function cartello(){if(!filo||!navigator.mediaSession||!globalThis.MediaMetadata)return;const n=msg.filter(q=>q.da&&!q.v&&(gente[q.con]||vivoG(gruppoDi(q.con)))).length,p=chiamata,t=p&&!p.fine&&p.fase==='squilla'?p.g.n+' ti sta chiamando':n?(n===1?'1 messaggio nuovo':n+' messaggi nuovi'):tenuto()?'Sei in linea':'In pausa';if(t===scritto)return;scritto=t;
